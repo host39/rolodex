@@ -1,0 +1,26 @@
+/* Rolodex brand kit v1. Uses the Host39 org palette (host39/.github brandkit/).
+   Org colours are unchanged; Rolodex adds one accent, Index Blue, derived from the hue of Host39 Mist.
+   Every text token below is 4.5:1 or more on canvas and surface in its theme (WCAG AA). */
+:root {
+  --color-canvas: light-dark(#F7F5F0, #171E24);   /* Host39 Paper / ink at night */
+  --color-surface: light-dark(#FFFFFF, #23303A);  /* cards, sheets / Host39 Ink */
+  --color-line: light-dark(#DCE3E8, #34424D);     /* Host39 Mist / dividers at night */
+  --color-fg: light-dark(#23303A, #ECE9E2);       /* 12.4:1 / 13.9:1 */
+  --color-muted: light-dark(#5B6670, #A3ABB3);    /* 5.4:1 / 7.2:1 */
+  --color-accent: light-dark(#3F6A88, #8DB6D3);   /* buttons, selection, links */
+  --color-accent-hover: light-dark(#33576F, #A9CAE1);
+  --color-accent-text: light-dark(#3F6A88, #8DB6D3); /* 5.3:1 on Paper / 7.8:1 on night canvas */
+  --color-on-accent: light-dark(#F7F5F0, #23303A);   /* 5.3:1 / 6.3:1 on the accent fill */
+  --color-ok: light-dark(#47735C, #8FC3A2);       /* Host39 Sage, darkened for text */
+  --color-danger: light-dark(#A54E32, #F0907A);   /* Host39 Ember, darkened for text */
+  --font-heading: Outfit, "Segoe UI", Roboto, Arial, sans-serif;
+  --font-sans: Inter, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+
+  /* Brand core, for the logo and artwork only */
+  --host39-ink: #23303A;
+  --host39-paper: #F7F5F0;
+  --host39-ember: #E07A5F;
+  --host39-sage: #6FA287;
+  --host39-mist: #DCE3E8;
+  --rolodex-index: #6B97B8;  /* back card in the logo; 4.3:1 on Ink, graphics only on Paper */
+}
