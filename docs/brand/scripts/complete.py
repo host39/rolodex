@@ -1,6 +1,6 @@
-"""Completes the Rolodex kit: PNGs at every size, favicon.ico, Android/Apple icons, social images, colour tokens.
+"""Completes the Rolodex kit after build.py: PNGs at every size, favicon.ico, Android/Apple icons, social images, colour tokens.
 python3 complete.py KIT_DIR Outfit.ttf Inter.ttf   (needs fonttools, cairosvg, Pillow)"""
-import os, sys, re, json, shutil, io
+import os, sys, re, json, io
 import cairosvg
 from PIL import Image
 from fontTools.ttLib import TTFont
@@ -10,18 +10,6 @@ from fontTools.pens.transformPen import TransformPen
 K, OUTFIT, INTER = sys.argv[1:4]
 INK='#23303A'; PAPER='#F7F5F0'; INDEX='#6B97B8'; SAGE='#6FA287'; MUTED='#5B6670'
 def P(*a): p=os.path.join(K,*a); os.makedirs(os.path.dirname(p),exist_ok=True); return p
-def mv(name, *dest):
-    src=os.path.join(K,name)
-    if os.path.exists(src): shutil.move(src,P(*dest))
-# 1. reorganise into the org kit's layout
-for n in ['rolodex-icon-a-cards.svg','rolodex-icon-a-light.svg','rolodex-wordmark-light.svg','rolodex-wordmark-dark.svg','rolodex-lockup-light.svg','rolodex-lockup-dark.svg','rolodex-lockup-endorsed-light.svg','rolodex-lockup-endorsed-dark.svg','rolodex-monochrome.svg']:
-    new=n.replace('rolodex-icon-a-cards','rolodex-icon').replace('rolodex-icon-a-light','rolodex-icon-light')
-    mv(n,'logo','svg',new)
-mv('rolodex-favicon.svg','icons','favicon.svg')
-mv('rolodex-maskable.svg','icons','maskable.svg')
-mv('rolodex-tokens.css','colors','tokens.css')
-for z in ['rolodex-brand-kit.zip']:
-    if os.path.exists(os.path.join(K,z)): os.remove(os.path.join(K,z))
 read=lambda *a: open(os.path.join(K,*a)).read()
 def png(svgtext, path, w, h=None, bg=None):
     cairosvg.svg2png(bytestring=svgtext.encode(), write_to=path, output_width=w, output_height=h or w, background_color=bg)
@@ -32,7 +20,7 @@ mark=re.sub(r'^<title>.*?</title>','',mark)
 mark=re.sub(r'<metadata>.*?</metadata>','',mark,flags=re.S).strip()
 def wrap(body,w=512,h=512,label='Rolodex'):
     return f'<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="0 0 {w} {h}" role="img" aria-label="{label}"><title>{label}</title>{body}</svg>\n'
-# 2. app icons
+# 1. app icons
 for s in (16,32,48,64,128,256,512,1024):
     png(fav if s<=32 else icon, P('icons',f'icon-{s}.png'), s)
 full=wrap(f'<rect width="512" height="512" fill="{INK}"/>{mark}')   # full bleed, iOS rounds the corners
@@ -48,12 +36,12 @@ ims=[]
 for s in (16,32,48):
     b=io.BytesIO(); cairosvg.svg2png(bytestring=fav.encode(),write_to=b,output_width=s,output_height=s); ims.append(Image.open(io.BytesIO(b.getvalue())).convert('RGBA'))
 ims[-1].save(P('icons','favicon.ico'),sizes=[(16,16),(32,32),(48,48)],append_images=ims[:-1])
-# 3. logo PNGs (@2x of the SVG size, 1024 for square ones)
+# 2. logo PNGs (@2x of the SVG size, 1024 for square ones)
 for n in os.listdir(P('logo','svg','x')[:-2]):
     t=read('logo','svg',n); w,h=[float(x) for x in re.search(r'width="([\d.]+)" height="([\d.]+)"',t).groups()]
     sc=1024/w if w==h else 4
     png(t,P('logo','png',n.replace('.svg','.png')),round(w*sc),round(h*sc))
-# 4. social
+# 3. social
 def text_path(font,axes,txt,size,x0,base,track=0):
     f=instantiateVariableFont(TTFont(font),axes); gs=f.getGlyphSet(); cmap=f.getBestCmap(); s=size/f['head'].unitsPerEm
     pen=SVGPathPen(gs); x=x0
@@ -72,7 +60,7 @@ ban=wrap(f'<rect width="1280" height="640" fill="{PAPER}"/>{dots}'
   f'<circle cx="122" cy="478" r="6" fill="{SAGE}"/><path d="{l3}" fill="{MUTED}"/>'
   f'<g transform="translate(852 168) scale(0.5625)"><rect width="512" height="512" rx="112" fill="{INK}"/>{mark}</g>',1280,640)
 open(P('social','banner-1280x640.svg'),'w').write(ban); png(ban,P('social','banner-1280x640.png'),1280,640)
-# 5. colours
+# 4. colours
 tok={"color":{
  "index":{"value":"#6B97B8","usage":"Rolodex Index Blue: logo back card and large artwork only (2.9:1 on Paper, never text)"},
  "accent":{"light":"#3F6A88","dark":"#8DB6D3","usage":"Buttons, selection, links"},
