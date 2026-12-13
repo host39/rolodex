@@ -1,16 +1,12 @@
-# Rolodex Brand Guide (v1)
+# Rolodex Brand Guide
 
 Rolodex is contact management you own, self-hosted. Its kit builds on the Host39 org kit (`host39/.github`, `brandkit/`): same Ink, Paper, Ember, Sage and Mist, same Outfit and Inter, plus one accent of its own, **Index Blue**.
-
-In this repo, following taskies: `docs/brand/` holds this guide and the assets, and `scripts/brand/` holds the generators.
 
 ## Logo
 
 The mark is a contact card standing in front of a second card that leans back, the way cards sit in a rotary file. The two notches at the bottom of the front card are the ones that clip a card onto a Rolodex wheel; the person and two lines say "contact" at a glance. It sits on an Ink rounded square, like the Host39 Badge.
 
-## What's inside
-
-Laid out like the Host39 org kit (`host39/.github`, `brandkit/`).
+## What's Inside
 
 - `logo/svg` and `logo/png`: the logo in every form. PNGs are 1024 px for square files and 4x for wide ones.
   - `rolodex-icon`: the app icon. Ink tile, Paper card, Index Blue back card. Default everywhere.
@@ -21,9 +17,9 @@ Laid out like the Host39 org kit (`host39/.github`, `brandkit/`).
 - `icons`: `icon-16` to `icon-1024` PNGs, `favicon.ico` (16, 32, 48), `favicon.svg` (simplified for small sizes), `apple-touch-icon-180.png` (full bleed, iOS rounds it), `android-chrome-192/512.png`, `maskable.svg` and `maskable-192/512.png` (mark inside the 80% safe zone), `monochrome.svg` and `monochrome-432.png` (Android themed icon).
 - `social`: `github-avatar-500` and `banner-1280x640` (repo social preview, README header), SVG and PNG.
 - `colors`: `tokens.css` (CSS `light-dark()` variables), `tokens.json`, `palette.svg` and `palette.png`.
-- `scripts/brand/build.py` (logo SVGs from one geometry) and `scripts/brand/complete.py` (every PNG, the .ico, social images and tokens).
+- `scripts`: `build.py` (logo SVGs from one geometry) and `complete.py` (every PNG, the .ico, social images and `tokens.json`).
 
-## Quick use
+## Quick Use
 
 Repo social preview: Settings, General, Social preview, upload `social/banner-1280x640.png`.
 
@@ -107,7 +103,7 @@ Same faces as Host39. Self-host them as `woff2` (SIL Open Font License); don't l
 
 Three weights: 400, 500/600, 700 at most. Use tabular figures (`font-variant-numeric: tabular-nums`) for phone numbers and dates.
 
-## Icon sizes
+## Icon Sizes
 
 | Target | File |
 | --- | --- |
@@ -128,4 +124,4 @@ Short, plain and friendly. "Contact saved. Undo." Sentence case, no exclamation 
 
 ## Rebuilding
 
-`python3 scripts/brand/build.py OUT_DIR Outfit.ttf` writes the logo SVGs from one geometry; `python3 scripts/brand/complete.py KIT_DIR Outfit.ttf Inter.ttf` then sorts them into this layout and renders every PNG, the .ico, the social images and the colour files. Needs `fonttools`, `cairosvg` and `Pillow`, and the Outfit and Inter variable fonts from Google Fonts.
+From the repository root, `python3 docs/brand/scripts/build.py docs/brand Outfit.ttf` writes the logo SVGs, `favicon.svg` and `maskable.svg` from one geometry; `python3 docs/brand/scripts/complete.py docs/brand Outfit.ttf Inter.ttf` then renders every PNG, the .ico, the social images, `tokens.json` and the palette. `tokens.css` is kept by hand. Needs `fonttools`, `cairosvg` and `Pillow`, and the Outfit and Inter variable fonts from Google Fonts.
