@@ -1,6 +1,6 @@
 # Rolodex Brand Guide
 
-Rolodex is contact management you own, self-hosted. Its kit builds on the Host39 org kit (`host39/.github`, `brandkit/`): same Ink, Paper, Ember, Sage and Mist, same Outfit and Inter, plus one accent of its own, **Index Blue**.
+Rolodex is contact management you own, self-hosted. Its kit builds on the Host39 org kit (`host39/.github`, `docs/brand/`): same Ink, Paper, Ember, Sage and Mist, same Outfit and Inter, plus one accent of its own, **Index Blue**.
 
 ## Logo
 
