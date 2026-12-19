@@ -11,6 +11,7 @@ from uuid import uuid4
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
+from .filters import Filters
 from .model import (
     MAX_BYTES,
     OPTIONAL_FIELDS,
@@ -264,14 +265,24 @@ class Client:
                 if identifier != VAULT_ID:
                     yield self.get(identifier)
 
-    def search(self, query: str = "", *, archived: bool = False):
+    def search(
+        self,
+        query: str = "",
+        *,
+        archived: bool = False,
+        filters: dict | None = None,
+        upcoming_days: int = 30,
+    ):
         require(
             isinstance(query, str) and len(query) <= 512 and type(archived) is bool,
             "Invalid search",
         )
+        selected = Filters(filters, upcoming_days)
         terms = query.casefold().split()
         for record in self.records():
-            if record.data.get("archived", False) != archived:
+            if record.data.get("archived", False) != archived or not selected.matches(
+                record.data
+            ):
                 continue
             if not terms:
                 yield record

@@ -19,6 +19,7 @@ OPTIONAL_FIELDS = {
     "met",
     "notes",
     "phone_sync",
+    "starred",
     "archived",
     "dates",
     "custom",
@@ -152,7 +153,7 @@ def validate(data: dict):
             check_text(value)
         elif key == "notes":
             check_text(value, 65536, multiline=True)
-        elif key in ("phone_sync", "archived"):
+        elif key in ("phone_sync", "archived", "starred"):
             require(type(value) is bool, "Expected a boolean flag")
         elif key in ("dates", "custom"):
             require(isinstance(value, dict) and len(value) <= 100)

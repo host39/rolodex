@@ -18,3 +18,5 @@ The cross-feature acceptance flow runs through records and relationships in #4, 
 Defer a standalone graph for the first version. A contact detail with typed links already serves the core task of finding someone by meeting context and following a relationship. Named outward links can be shown without implying that they are full contacts. There is no evidence yet that a graph helps with that workflow.
 
 Revisit the decision once the list and detail screens are usable. Compare them with a graph on a small, realistic sample. Ask the owner to find a shared connection and navigate a chain of relationships. Ship a graph only if it makes those tasks easier, stays legible on a phone, and respects archive visibility and local decryption. Keep the designed relation detail in scope for the UI.
+
+The approved UI design subsequently requested a Relationships view alongside List and Cards. The web interface includes a bounded view of the filtered contacts and keeps relationship detail available directly from a contact. Use the owner workflow above to judge the value of expanding the graph.
