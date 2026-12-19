@@ -54,3 +54,5 @@ Run `rolodex search` for the alphabetical active list or `rolodex search "west l
 Use `rolodex archive ID REVISION`, then `rolodex search --archived "west"` for the archive. Restore with `rolodex restore ID NEW_REVISION`. This changes only the archive flag. Direct access by ID still works. Archived contacts remain encrypted on the service.
 
 The client reads each encrypted record to search locally. A full scan takes one request per record plus paginated ID requests. Neither queries nor a plaintext index go to the service. Changes during a scan may appear on the next search.
+
+See the [phone sync guide](../../docs/phone.md) for the optional CardDAV projection.

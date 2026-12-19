@@ -10,6 +10,7 @@ dependencies = ["cryptography==51.0.1", "pillow==13.0.0"]
 
 [project.scripts]
 rolodex = "rolodex.cli:main"
+rolodex-phone = "rolodex.phone:main"
 
 [tool.setuptools]
 packages = ["rolodex"]
