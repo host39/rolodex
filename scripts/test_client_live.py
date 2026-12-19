@@ -1,5 +1,6 @@
 """Verify the installed CLI against the built API and disposable PostgreSQL."""
 
+import asyncio
 import json
 import os
 import socket
@@ -8,6 +9,8 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from uuid import uuid4
 
+from mcp import ClientSession, StdioServerParameters
+from mcp.client.stdio import stdio_client
 from test_api import HOST, TOKEN, database, server
 
 
@@ -43,8 +46,44 @@ def exercise(environment):
     assert command("search", "reading room", "--archived") == [archived]
     command("restore", identifier, revision, success=False)
     command("restore", identifier, archived["revision"])
-    assert command("show", identifier)["data"] == data | {"archived": False}
+    restored = command("show", identifier)
+    assert restored["data"] == data | {"archived": False}
+    asyncio.run(
+        verify_mcp(
+            environment, identifier, coworker["id"], restored["revision"], unique
+        )
+    )
+    assert command("show", identifier) == restored
     return unique
+
+
+async def verify_mcp(environment, identifier, excluded, revision, met):
+    config = StdioServerParameters(
+        command="rolodex-mcp",
+        env=environment
+        | {"ROLODEX_MCP_IDS": identifier, "ROLODEX_MCP_FIELDS": "name,met"},
+    )
+    async with (
+        stdio_client(config) as (reader, writer),
+        ClientSession(reader, writer) as session,
+    ):
+        await session.initialize()
+        lookup = await session.call_tool("lookup", {"id": identifier})
+        assert lookup.structuredContent["fields"] == {
+            "name": "Sample contact",
+            "met": met,
+        }
+        blocked = await session.call_tool("lookup", {"id": excluded})
+        assert blocked.isError
+        proposal = await session.call_tool(
+            "propose",
+            {
+                "id": identifier,
+                "revision": revision,
+                "changes": {"met": "New place"},
+            },
+        )
+        assert proposal.structuredContent["status"] == "unverified_proposal"
 
 
 def main():
