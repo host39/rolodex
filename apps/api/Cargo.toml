@@ -1,0 +1,20 @@
+[package]
+name = "rolodex-api"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+uuid.workspace = true
+sqlx.workspace = true
+rolodex-database = { path = "../../packages/database" }
+axum = "0.8.9"
+tokio = { version = "1", features = ["macros","rt-multi-thread","signal","net","time","sync"] }
+serde = { version = "1", features = ["derive"] }
+subtle = "2"
+tracing = "0.1"
+tracing-subscriber = "0.3"
