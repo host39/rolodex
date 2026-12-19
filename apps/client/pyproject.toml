@@ -1,0 +1,15 @@
+[build-system]
+requires = ["setuptools==84.2.1"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "rolodex-client"
+version = "0.1.0"
+requires-python = ">=3.11"
+dependencies = ["cryptography==51.0.1", "pillow==13.0.0"]
+
+[project.scripts]
+rolodex = "rolodex.cli:main"
+
+[tool.setuptools]
+packages = ["rolodex"]

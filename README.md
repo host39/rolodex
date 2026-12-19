@@ -32,6 +32,8 @@ Keep the database port private. For access from another machine, expose the API 
 
 `AUTO_MIGRATE` defaults to `true`. Set it to `false` to check migration history at startup without applying pending changes. Run `docker compose run --rm api migrate` against the intended database to apply them explicitly. Back up the database before applying upgrades.
 
+Use the [trusted client](apps/client/README.md) to create, edit, link, search, archive and restore contacts.
+
 ## Vault API
 
 Send `Authorization: Bearer <ROLODEX_TOKEN>` on every `/v1/records` request. This deployment serves a single owner. The server stores the record ID, revision, and ciphertext. It can observe sizes and access patterns.

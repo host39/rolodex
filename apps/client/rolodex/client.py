@@ -1,0 +1,299 @@
+"""Trusted single-owner client. Only an opaque envelope crosses the wire."""
+
+import hashlib
+import os
+import re
+import stat
+from http.client import HTTPConnection, HTTPException, HTTPSConnection
+from pathlib import Path
+from uuid import uuid4
+
+from cryptography.exceptions import InvalidTag
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
+from .model import (
+    MAX_BYTES,
+    OPTIONAL_FIELDS,
+    Record,
+    RolodexError,
+    check_id,
+    encode,
+    parse_object,
+    parse_url,
+    require,
+    validate,
+)
+
+VERSION = b"RDX1"
+VAULT_ID = "00000000-0000-0000-0000-000000000000"
+VAULT_CHECK = {"name": "Rolodex vault key check"}
+
+
+class Conflict(RolodexError):
+    def __init__(self):
+        super().__init__("Stale revision. Review the current record before retrying.")
+
+
+class NotFound(RolodexError):
+    pass
+
+
+def key_path():
+    return Path(
+        os.environ.get("ROLODEX_KEY_FILE", "~/.config/rolodex/key")
+    ).expanduser()
+
+
+def initialize():
+    path = key_path()
+    try:
+        path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        with os.fdopen(
+            os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), "wb"
+        ) as output:
+            output.write(AESGCM.generate_key(bit_length=256))
+            output.flush()
+            os.fsync(output.fileno())
+    except FileExistsError:
+        raise RolodexError("Key already exists. Refusing to overwrite it.") from None
+    except OSError:
+        raise RolodexError("Could not create the local key") from None
+
+
+def read_key():
+    try:
+        with os.fdopen(
+            os.open(key_path(), os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb"
+        ) as source:
+            info = os.fstat(source.fileno())
+            require(
+                stat.S_ISREG(info.st_mode)
+                and info.st_uid == os.getuid()
+                and not info.st_mode & 0o077,
+                "Key file must be private and owned by this user",
+            )
+            return source.read(33)
+    except OSError:
+        raise RolodexError(
+            "Cannot read the local key. Restore your backup or run init for a new vault."
+        ) from None
+
+
+def associated(identifier, revision):
+    return VERSION + identifier.encode("ascii") + revision.to_bytes(8, "big")
+
+
+class Client:
+    @classmethod
+    def configured(cls):
+        return cls(
+            os.getenv("ROLODEX_URL", ""), os.getenv("ROLODEX_TOKEN", ""), read_key()
+        )
+
+    def __init__(self, url: str, token: str, key: bytes):
+        parts = parse_url(url)
+        require(
+            parts.path in ("", "/") and not parts.query and not parts.fragment,
+            "Set ROLODEX_URL to the service origin",
+        )
+        require(
+            parts.scheme == "https"
+            or (
+                parts.scheme == "http"
+                and parts.hostname in ("127.0.0.1", "::1", "localhost")
+            ),
+            "Use HTTPS or local loopback HTTP",
+        )
+        require(
+            isinstance(token, str) and re.fullmatch(r"[!-~]{1,4096}", token),
+            "Set ROLODEX_TOKEN",
+        )
+        require(isinstance(key, bytes) and len(key) == 32, "Expected a 32-byte key")
+        self.url = url.rstrip("/")
+        self.key_id = hashlib.sha256(key).hexdigest()
+        self._parts = parts
+        self._token = token
+        self._cipher = AESGCM(key)
+
+    def _request(self, suffix, payload=None, expected=None, limit=MAX_BYTES):
+        headers = {"Authorization": "Bearer " + self._token}
+        if payload is not None:
+            headers.update(
+                {
+                    "Content-Type": "application/octet-stream",
+                    "If-Match": f'"{expected}"',
+                }
+            )
+        transport = HTTPSConnection if self._parts.scheme == "https" else HTTPConnection
+        connection = transport(self._parts.hostname, self._parts.port, timeout=20)
+        try:
+            connection.request(
+                "GET" if payload is None else "PUT",
+                "/v1/records" + suffix,
+                payload,
+                headers,
+            )
+            with connection.getresponse() as response:
+                if response.status == 412:
+                    raise Conflict()
+                if response.status == 404:
+                    raise NotFound("Record not found")
+                require(
+                    response.status == (200 if payload is None else 204),
+                    f"Service returned HTTP {response.status}",
+                )
+                body = response.read(limit + 1)
+                require(len(body) <= limit, "Oversized response")
+                return response.getheader("ETag"), body
+        except (HTTPException, OSError, ValueError):
+            raise RolodexError("Cannot communicate with Rolodex") from None
+        finally:
+            connection.close()
+
+    def get(self, identifier: str) -> Record:
+        require(identifier != VAULT_ID, "Reserved record ID")
+        return self._read(identifier)
+
+    def _read(self, identifier):
+        check_id(identifier)
+        tag, envelope = self._request("/" + identifier)
+        require(tag and re.fullmatch(r'"[1-9][0-9]{0,18}"', tag), "Invalid revision")
+        revision = int(tag[1:-1])
+        require(
+            envelope.startswith(VERSION) and len(envelope) >= 32,
+            "Invalid encrypted record",
+        )
+        try:
+            body = self._cipher.decrypt(
+                envelope[4:16], envelope[16:], associated(identifier, revision)
+            )
+        except InvalidTag:
+            raise RolodexError(
+                "Record authentication failed. Check the local key and service."
+            ) from None
+        data = parse_object(body)
+        validate(data)
+        return Record(identifier, revision, data)
+
+    def _save(self, identifier, expected, data):
+        body = encode(data)
+        revision = expected + 1
+        nonce = os.urandom(12)
+        envelope = (
+            VERSION
+            + nonce
+            + self._cipher.encrypt(nonce, body, associated(identifier, revision))
+        )
+        tag, _ = self._request("/" + identifier, envelope, expected)
+        require(
+            tag == f'"{revision}"', "Unexpected revision after write. Check the record."
+        )
+        return Record(identifier, revision, data)
+
+    def _check_vault(self):
+        try:
+            check = self._read(VAULT_ID)
+        except NotFound:
+            try:
+                self._save(VAULT_ID, 0, VAULT_CHECK)
+                return
+            except Conflict:
+                check = self._read(VAULT_ID)
+        require(
+            check.revision == 1 and check.data == VAULT_CHECK, "Invalid vault key check"
+        )
+
+    def _check_links(self, identifier, links):
+        for link in links:
+            if "id" in link:
+                require(link["id"] != identifier, "Cannot link a record to itself")
+                self.get(link["id"])
+
+    def create(self, data: dict) -> Record:
+        validate(data)
+        self._check_vault()
+        identifier = str(uuid4())
+        self._check_links(identifier, data.get("relationships", []))
+        return self._save(identifier, 0, data)
+
+    def update(self, identifier: str, revision: int, changes: dict) -> Record:
+        require(type(revision) is int and revision > 0, "Expected a positive revision")
+        require(isinstance(changes, dict) and changes, "Expected changed fields")
+        record = self.get(identifier)
+        if record.revision != revision:
+            raise Conflict()
+        data = record.data | changes
+        for key, value in changes.items():
+            if value is None and key in OPTIONAL_FIELDS:
+                data.pop(key, None)
+        validate(data)
+        if "relationships" in changes:
+            self._check_links(identifier, data.get("relationships", []))
+        return self._save(identifier, revision, data)
+
+    def links(self, identifier: str) -> list[dict]:
+        links = []
+        for link in self.get(identifier).data.get("relationships", []):
+            if "id" in link:
+                try:
+                    link = {**link, "name": self.get(link["id"]).data["name"]}
+                except NotFound:
+                    link = {**link, "missing": True}
+            links.append(link)
+        return links
+
+    def records(self):
+        """Stream all records, including archived entries, one page at a time."""
+        after = ""
+        while True:
+            suffix = "?after=" + after if after else ""
+            _, body = self._request(suffix, limit=8192)
+            page = parse_object(body)
+            require(
+                page.keys() == {"ids"}
+                and isinstance(page["ids"], list)
+                and len(page["ids"]) <= 100,
+                "Invalid record page",
+            )
+            if not page["ids"]:
+                return
+            for identifier in page["ids"]:
+                check_id(identifier)
+                require(identifier > after, "Unordered record page")
+                after = identifier
+                if identifier != VAULT_ID:
+                    yield self.get(identifier)
+
+    def search(self, query: str = "", *, archived: bool = False):
+        require(
+            isinstance(query, str) and len(query) <= 512 and type(archived) is bool,
+            "Invalid search",
+        )
+        terms = query.casefold().split()
+        for record in self.records():
+            if record.data.get("archived", False) != archived:
+                continue
+            if not terms:
+                yield record
+                continue
+            text = "\n".join(search_terms(record.data)).casefold()
+            if all(term in text for term in terms):
+                yield record
+
+
+def search_terms(data):
+    for key, value in data.items():
+        if isinstance(value, str):
+            yield value
+        elif isinstance(value, dict):
+            yield from value.keys()
+            yield from value.values()
+        elif key in ("photos", "attachments"):
+            yield from (item["name"] for item in value)
+        elif key == "relationships":
+            for link in value:
+                yield from link.values()
+        elif isinstance(value, list):
+            yield from value
+            if key == "numbers":
+                yield from (re.sub(r"\D", "", number) for number in value)
