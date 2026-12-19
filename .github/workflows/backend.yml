@@ -23,7 +23,7 @@ jobs:
         run: |
           python3 -m venv .venv
           . .venv/bin/activate
-          python -m pip install ./apps/client
+          python -m pip install './apps/client[mcp]'
           python -m unittest discover -s apps/client/tests
           python scripts/test_client_live.py
       - run: docker build -f apps/api/Dockerfile -t rolodex-check .
