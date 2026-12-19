@@ -1,0 +1,1 @@
+Own a rich, private contact book and relationship record without sending it to Google or Microsoft. Build for one person and their home lab, not an enterprise CRM. Keep the full picture encrypted on the service and expose only what is needed to recognize someone on the phone. Favor an intuitive, searchable list; a visual graph earns its place only if it is genuinely good.
