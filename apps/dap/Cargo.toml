@@ -1,0 +1,19 @@
+[package]
+name = "rolodex-desktop"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.94"
+publish = false
+description = "Linux window for the local Rolodex service"
+
+[workspace]
+resolver = "3"
+
+[build-dependencies]
+tauri-build = "2.8.0"
+
+[dependencies]
+tauri = { version = "2.13.0", default-features = false, features = ["wry"] }
+
+[lints.rust]
+unsafe_code = "forbid"

@@ -1,0 +1,11 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Rolodex",
+  "identifier": "app.host39.rolodex",
+  "app": {
+    "windows": [],
+    "security": { "capabilities": [] },
+    "withGlobalTauri": false
+  },
+  "bundle": { "active": false, "icon": ["icons/icon.png"] }
+}

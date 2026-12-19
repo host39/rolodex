@@ -13,6 +13,7 @@ mcp = ["mcp==1.30.0"]
 
 [project.scripts]
 rolodex = "rolodex.cli:main"
+rolodex-web = "rolodex.web:main"
 rolodex-phone = "rolodex.phone:main"
 rolodex-mcp = "rolodex.mcp_server:main"
 rolodex-review = "rolodex.proposals:main"
