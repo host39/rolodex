@@ -56,3 +56,5 @@ Use `rolodex archive ID REVISION`, then `rolodex search --archived "west"` for t
 The client reads each encrypted record to search locally. A full scan takes one request per record plus paginated ID requests. Neither queries nor a plaintext index go to the service. Changes during a scan may appear on the next search.
 
 See the [phone sync guide](../../docs/phone.md) for the optional CardDAV projection.
+
+See the [MCP guide](MCP.md) to grant a local host access to selected contacts and review proposed changes.

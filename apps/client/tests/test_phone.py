@@ -10,7 +10,6 @@ from unittest.mock import patch
 from uuid import uuid4
 
 from PIL import Image
-
 from rolodex import Record, RolodexError
 from rolodex.phone import sync
 
