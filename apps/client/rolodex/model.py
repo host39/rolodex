@@ -21,6 +21,7 @@ OPTIONAL_FIELDS = {
     "phone_sync",
     "starred",
     "archived",
+    "archived_on",
     "dates",
     "custom",
     "numbers",
@@ -115,6 +116,13 @@ def check_media(item, photo):
             raise RolodexError("Invalid photo") from None
 
 
+def check_date(text):
+    try:
+        require(date.fromisoformat(text).isoformat() == text)
+    except (TypeError, ValueError):
+        raise RolodexError("Expected a calendar date YYYY-MM-DD") from None
+
+
 def check_list(key, items):
     require(
         isinstance(items, list)
@@ -153,6 +161,8 @@ def validate(data: dict):
             check_text(value)
         elif key == "notes":
             check_text(value, 65536, multiline=True)
+        elif key == "archived_on":
+            check_date(value)
         elif key in ("phone_sync", "archived", "starred"):
             require(type(value) is bool, "Expected a boolean flag")
         elif key in ("dates", "custom"):
@@ -161,12 +171,7 @@ def validate(data: dict):
                 check_text(label)
                 check_text(content, 4096)
                 if key == "dates":
-                    try:
-                        require(date.fromisoformat(content).isoformat() == content)
-                    except ValueError:
-                        raise RolodexError(
-                            "Expected a calendar date YYYY-MM-DD"
-                        ) from None
+                    check_date(content)
         elif key in (
             "numbers",
             "profiles",

@@ -1,6 +1,7 @@
 import json
 import threading
 from contextlib import closing
+from datetime import date
 from http.client import HTTPConnection
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -102,8 +103,8 @@ class WebTests(Service):
             details | {"digest": preview["digest"], "confirmed": True},
             expected=201,
         )
-        _, body = self.request("GET", "/api/duplicates")
-        duplicate = json.loads(body)["pairs"][0]
+        _, body = self.request("GET", "/api/overview")
+        duplicate = json.loads(body)["duplicates"][0]
         _, body = self.request(
             "POST",
             "/api/duplicates/plan",
@@ -113,6 +114,95 @@ class WebTests(Service):
         self.request("POST", "/api/export", {}, expected=400)
         _, body = self.request("POST", "/api/export", {"confirmed": True})
         self.assertEqual(len(json.loads(body)["contacts"]), 3)
+
+    def read(self, path):
+        return json.loads(self.request("GET", path)[1])
+
+    def test_overview_links_and_counts(self):
+        self.unlock()
+        ana = self.client.create({"name": "Ana", "met": "Library", "tags": ["Work"]})
+        ben = self.client.create(
+            {
+                "name": "Ben",
+                "met": "library",
+                "tags": ["Home"],
+                "relationships": [
+                    {"type": "Manager", "id": ana.id},
+                    {"type": "Aunt", "name": "Cy"},
+                ],
+            }
+        )
+        overview = self.read("/api/overview")
+        self.assertEqual(overview["facets"]["met"], [{"value": "Library", "count": 2}])
+        self.assertEqual(
+            [link["label"] for link in overview["links"][ben.id]],
+            ["Report of Ana", "Aunt: Cy"],
+        )
+        incoming = overview["links"][ana.id][0]
+        self.assertEqual(
+            (incoming["type"], incoming["label"], incoming["owner"]),
+            ("Report", "Manager of Ben", ben.id),
+        )
+        found = self.read("/api/contacts?tag=Work&tag=Home")["records"]
+        self.assertEqual([item["id"] for item in found], [ana.id, ben.id])
+        self.request("GET", "/api/contacts?starred=true&starred=false", expected=400)
+
+    def test_coming_up_dates(self):
+        self.unlock()
+        born = date.today().replace(year=2000, day=1)
+        self.client.create({"name": "Ana", "dates": {"Birthday": born.isoformat()}})
+        found = self.read("/api/contacts?upcoming=true&days=366")["records"]
+        event = found[0]["upcoming"][0]
+        self.assertEqual(event["label"], "Birthday")
+        self.assertEqual(event["years"], int(event["date"][:4]) - 2000)
+
+    def test_merge_moves_links_and_archives(self):
+        self.unlock()
+        keep = self.client.create({"name": "Lina", "work": "Lead"})
+        extra = self.client.create({"name": "Lina", "work": "Chief", "notes": "Hi"})
+        link = [{"type": "Friend", "id": extra.id}]
+        other = self.client.create({"name": "Bo", "relationships": link})
+        body = {
+            "primary": keep.id,
+            "secondary": extra.id,
+            "primaryRevision": 1,
+            "secondaryRevision": 1,
+        }
+        url = "/api/duplicates/merge"
+        self.request("POST", url, body, expected=400)
+        stale = body | {"primaryRevision": 2, "confirmed": True}
+        self.request("POST", url, stale, expected=412)
+        self.request("POST", url, body | {"confirmed": True})
+        self.assertEqual(
+            self.client.get(keep.id).data,
+            {"name": "Lina", "work": "Lead", "notes": "Hi"},
+        )
+        self.assertTrue(self.client.get(extra.id).data["archived"])
+        self.assertEqual(
+            self.client.get(other.id).data["relationships"],
+            [{"type": "Friend", "id": keep.id}],
+        )
+
+    def test_export_selection_and_delete(self):
+        self.unlock()
+        ana = self.client.create({"name": "Ana"})
+        link = [{"type": "Friend", "id": ana.id}]
+        ben = self.client.create({"name": "Ben", "relationships": link})
+        body = {"ids": [ben.id], "confirmed": True}
+        _, payload = self.request("POST", "/api/export", body)
+        self.assertEqual(
+            json.loads(payload)["contacts"][0]["relationships"],
+            [{"type": "Friend", "name": "Ana"}],
+        )
+        path = "/api/contacts/" + ana.id
+        self.request("DELETE", path, {"revision": 1}, expected=400)
+        confirmed = {"revision": 1, "confirmed": True}
+        self.request("DELETE", path, confirmed, expected=400)
+        self.client.update(ana.id, 1, {"archived": True})
+        self.request("DELETE", path, confirmed | {"revision": 2})
+        self.request("GET", path, expected=404)
+        overview = self.read("/api/overview")
+        self.assertEqual(overview["links"][ben.id][0]["name"], "Unavailable Contact")
 
     def test_review_unverified_proposal(self):
         self.unlock()

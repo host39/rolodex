@@ -53,7 +53,7 @@ def merge_plan(primary, secondary):
     conflicts = []
     for key, value in secondary.data.items():
         current = primary.data.get(key)
-        if key in ("archived", "phone_sync") or current == value:
+        if key in ("archived", "archived_on", "phone_sync") or current == value:
             continue
         if isinstance(value, list):
             combined = list(current or [])
@@ -84,3 +84,35 @@ def merge_plan(primary, secondary):
             conflicts.append(key)
     encode(primary.data | changes)
     return {"changes": deepcopy(changes), "conflicts": conflicts}
+
+
+def merge(client, primary, secondary, *, confirmed=False):
+    """Copy a reviewed duplicate into the primary, move links to it and archive the rest.
+
+    Every step checks revisions and repeating an interrupted merge is safe.
+    """
+    require(confirmed is True, "Confirm the merge")
+    changes = merge_plan(primary, secondary)["changes"]
+    links = changes.get("relationships", primary.data.get("relationships", []))
+    kept = [link for link in links if link.get("id") != secondary.id]
+    if kept != primary.data.get("relationships", []):
+        changes["relationships"] = kept or None
+    else:
+        changes.pop("relationships", None)
+    if changes:
+        primary = client.update(primary.id, primary.revision, changes)
+    for record in client.records():
+        links = record.data.get("relationships", [])
+        if record.id in (primary.id, secondary.id) or not any(
+            link.get("id") == secondary.id for link in links
+        ):
+            continue
+        moved = []
+        for link in links:
+            if link.get("id") == secondary.id:
+                link = link | {"id": primary.id}
+            if link not in moved:
+                moved.append(link)
+        client.update(record.id, record.revision, {"relationships": moved})
+    client.update(secondary.id, secondary.revision, {"archived": True})
+    return primary

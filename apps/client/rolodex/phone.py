@@ -141,6 +141,42 @@ class _Conflict(Exception):
     pass
 
 
+def _uid(book, identifier):
+    return str(
+        UUID(
+            bytes=hashlib.sha256(book.identity + identifier.encode()).digest()[:16],
+            version=4,
+        )
+    )
+
+
+def _remove(database, book, uid, etag):
+    if etag:
+        book.request("DELETE", uid, **{"If-Match": etag})
+    database.execute("DELETE FROM cards WHERE uid=?", (uid,))
+    database.commit()
+    return "removed"
+
+
+def _prune(database, book, seen):
+    """Take cards off the phone when their contact was deleted from the vault."""
+    conflicts = removed = 0
+    for uid, previous, pending in database.execute(
+        "SELECT uid, previous, pending FROM cards"
+    ).fetchall():
+        if uid in seen:
+            continue
+        try:
+            current, etag = book.request("GET", uid)
+            if current and current not in (previous, pending):
+                raise _Conflict()
+            _remove(database, book, uid, etag)
+            removed += 1
+        except _Conflict:
+            conflicts += 1
+    return removed, conflicts
+
+
 def _apply(database, book, record):
     person = record.data
     selected = (
@@ -148,12 +184,7 @@ def _apply(database, book, record):
         and person.get("archived", False) is False
         and bool(person.get("numbers"))
     )
-    uid = str(
-        UUID(
-            bytes=hashlib.sha256(book.identity + record.id.encode()).digest()[:16],
-            version=4,
-        )
-    )
+    uid = _uid(book, record.id)
     entry = database.execute(
         "SELECT previous, pending FROM cards WHERE uid=?", (uid,)
     ).fetchone()
@@ -163,11 +194,7 @@ def _apply(database, book, record):
     if current and (not entry or current not in entry):
         raise _Conflict()
     if not selected:
-        if current:
-            book.request("DELETE", uid, **{"If-Match": etag})
-        database.execute("DELETE FROM cards WHERE uid=?", (uid,))
-        database.commit()
-        return "removed"
+        return _remove(database, book, uid, etag)
 
     card = _card(uid, person)
     desired = _digest(card)
@@ -216,13 +243,19 @@ def sync(records: Iterable[Record], state_dir: Path, *, source: str):
                 "Phone state belongs to a different source or CardDAV book."
             )
         database.commit()
+        seen = set()
         for record in records:
+            seen.add(_uid(book, record.id))
             try:
                 result = _apply(database, book, record)
                 if result:
                     counts[result] += 1
             except _Conflict:
                 conflicts += 1
+        # An empty vault more likely means a wrong or restored server than a full deletion.
+        removed, stale = _prune(database, book, seen) if seen else (0, 0)
+        counts["removed"] += removed
+        conflicts += stale
     if conflicts:
         raise RolodexError(
             f"{conflicts} CardDAV conflict(s). Review the book before retrying."

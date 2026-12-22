@@ -7,6 +7,7 @@ import secrets
 import threading
 import time
 from base64 import b64decode
+from datetime import date
 from hmac import compare_digest
 from http.cookies import CookieError, SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -15,13 +16,16 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 from .client import Client, Conflict, NotFound
+from .filters import facets, upcoming_dates
 from .model import MAX_JSON, RolodexError, parse_object, require
 from .proposals import MAX_PROPOSAL, Access
-from .review import duplicates, merge_plan
-from .transfer import apply_import, export_json, preview_import
+from .relations import PAIRS, connect
+from .review import duplicates, merge, merge_plan
+from .transfer import apply_import, export_json, preview_import, select
 
 COOKIE = "rolodex_session"
 SESSION_AGE = 8 * 60 * 60
+MAX_LISTED = 5000
 SUMMARY_FIELDS = {
     "name",
     "work",
@@ -33,6 +37,7 @@ SUMMARY_FIELDS = {
     "relationships",
     "phone_sync",
     "archived",
+    "archived_on",
     "custom",
     "starred",
 }
@@ -50,6 +55,23 @@ def project(record):
         },
         "hasPhoto": bool(record.data.get("photos")),
     }
+
+
+def listed(records):
+    found = list(islice(records, MAX_LISTED + 1))
+    require(len(found) <= MAX_LISTED, f"Narrow the search to {MAX_LISTED:,} contacts")
+    return sorted(found, key=lambda item: (item.data["name"].casefold(), item.id))
+
+
+def coming_up(data, days):
+    return [
+        event
+        | {
+            "years": date.fromisoformat(event["date"]).year
+            - date.fromisoformat(data["dates"][event["label"]]).year
+        }
+        for event in upcoming_dates(data, days=days)
+    ]
 
 
 class WebServer(ThreadingHTTPServer):
@@ -244,8 +266,19 @@ class Handler(BaseHTTPRequestHandler):
     def handle_api(self, path, query):
         if path.startswith("/api/contacts"):
             self.handle_contacts(path, query)
-        elif path == "/api/duplicates" and self.command == "GET":
-            self.send_json({"pairs": duplicates(self.server.client.search())})
+        elif path == "/api/overview" and self.command == "GET":
+            records = listed(self.server.client.search())
+            self.send_json(
+                {
+                    "records": [project(record) for record in records],
+                    "links": connect(records),
+                    "facets": facets(records),
+                    "duplicates": duplicates(records),
+                    "relationshipPairs": PAIRS,
+                }
+            )
+        elif path == "/api/duplicates/merge" and self.command == "POST":
+            self.handle_merge()
         elif path == "/api/duplicates/plan" and self.command == "POST":
             body = self.read_json(2048)
             require(body.keys() == {"primary", "secondary"}, "Choose two contacts")
@@ -275,18 +308,23 @@ class Handler(BaseHTTPRequestHandler):
             self.handle_proposal(path)
         elif path == "/api/export" and self.command == "POST":
             body = self.read_json(2048)
-            require(body.keys() <= {"confirmed", "archived"}, "Invalid export request")
+            require(
+                body.keys() <= {"confirmed", "archived"}
+                or body.keys() == {"confirmed", "ids"},
+                "Invalid export request",
+            )
             archived = body.get("archived")
             require(
                 archived is None or type(archived) is bool, "Invalid archive selection"
             )
             require(body.get("confirmed") is True, "Confirm the plaintext export first")
             client = self.server.client
-            records = (
-                client.records()
-                if archived is None
-                else client.search(archived=archived)
-            )
+            if "ids" in body:
+                records = select(client, body["ids"])
+            elif archived is None:
+                records = client.records()
+            else:
+                records = client.search(archived=archived)
             exported = export_json(records, confirmed=True)
             self.send_bytes(
                 200,
@@ -297,13 +335,41 @@ class Handler(BaseHTTPRequestHandler):
         else:
             self.error(404, "Unknown route")
 
+    def handle_merge(self):
+        body = self.read_json(2048)
+        require(
+            body.keys()
+            == {
+                "primary",
+                "secondary",
+                "primaryRevision",
+                "secondaryRevision",
+                "confirmed",
+            }
+            and body["confirmed"] is True,
+            "Review and confirm the merge first",
+        )
+        client = self.server.client
+        primary = client.get(body["primary"])
+        secondary = client.get(body["secondary"])
+        if (primary.revision, secondary.revision) != (
+            body["primaryRevision"],
+            body["secondaryRevision"],
+        ):
+            raise Conflict()
+        self.send_json(export_record(merge(client, primary, secondary, confirmed=True)))
+
     def handle_proposal(self, path):
         body = self.read_json(64 * 1024)
         preview = path == "/api/proposals/preview"
         require(
-            body.keys() == {"text"}
-            if preview
-            else (body.keys() == {"text", "confirmed"} and body["confirmed"] is True),
+            (
+                body.keys() == {"text"}
+                if preview
+                else (
+                    body.keys() == {"text", "confirmed"} and body["confirmed"] is True
+                )
+            ),
             "Review and confirm the proposal before applying it",
         )
         require(isinstance(body["text"], str), "Provide proposal JSON")
@@ -351,21 +417,8 @@ class Handler(BaseHTTPRequestHandler):
         client = self.server.client
         if path == "/api/contacts":
             if self.command == "GET":
-                parameters = parse_qs(query, keep_blank_values=True, max_num_fields=20)
-                require(
-                    all(len(values) == 1 for values in parameters.values()),
-                    "Repeated filter",
-                )
-                filters = {key: values[0] for key, values in parameters.items()}
-                records = [
-                    project(record)
-                    for record in islice(list_contacts(client, filters), 1001)
-                ]
-                require(len(records) <= 1000, "Narrow the search to 1,000 contacts")
-                records.sort(
-                    key=lambda item: (item["data"]["name"].casefold(), item["id"])
-                )
-                self.send_json({"records": records})
+                parameters = parse_qs(query, keep_blank_values=True, max_num_fields=200)
+                self.send_json({"records": list_contacts(client, parameters)})
                 return
             if self.command == "POST":
                 body = self.read_json()
@@ -388,8 +441,14 @@ class Handler(BaseHTTPRequestHandler):
             )
             saved = client.update(identifier, body["revision"], body["changes"])
             self.send_json(export_record(saved))
-        elif self.command == "GET" and segments[4:] == ["links"]:
-            self.send_json({"links": client.links(identifier)})
+        elif len(segments) == 4 and self.command == "DELETE":
+            body = self.read_json(2048)
+            require(
+                body.keys() == {"revision", "confirmed"} and body["confirmed"] is True,
+                "Confirm the deletion first",
+            )
+            client.delete(identifier, body["revision"])
+            self.send_json({})
         elif self.command == "GET" and segments[4:] == ["photo"]:
             photos = client.get(identifier).data.get("photos", [])
             if photos:
@@ -415,7 +474,14 @@ class Handler(BaseHTTPRequestHandler):
         self.send_bytes(200, file.read_bytes(), media)
 
 
-def list_contacts(client, query):
+def list_contacts(client, parameters):
+    choices = {
+        key: parameters.pop(key)
+        for key in ("met", "employer", "relationship", "tag", "city", "hasCustom")
+        if key in parameters
+    }
+    require(all(len(values) == 1 for values in parameters.values()), "Repeated filter")
+    query = {key: values[0] for key, values in parameters.items()}
     search = query.pop("q", "")
     archived = query.pop("archived", "false")
     require(archived in {"true", "false"}, "Invalid archive filter")
@@ -427,12 +493,20 @@ def list_contacts(client, query):
             query[field] = query[field] == "true"
     if "birthdayMonth" in query:
         query["birthdayMonth"] = int(query["birthdayMonth"])
-    return client.search(
-        search,
-        archived=archived == "true",
-        filters=query,
-        upcoming_days=days,
+    records = listed(
+        client.search(
+            search,
+            archived=archived == "true",
+            filters=query | choices,
+            upcoming_days=days,
+        )
     )
+    if not query.get("upcoming"):
+        return [project(record) for record in records]
+    return [
+        project(record) | {"upcoming": coming_up(record.data, days)}
+        for record in records
+    ]
 
 
 def main(argv=None):

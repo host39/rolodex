@@ -39,7 +39,7 @@ JSON
 
 Save the returned ID and revision. Use `rolodex show ID` to read the full record. Pass changed fields to `rolodex update ID REVISION` on standard input. Supplied lists and objects replace that field completely. Use JSON `null` to remove a known optional field. On conflict, review the latest record before reapplying changes. After a connection failure verify whether a write succeeded before retrying.
 
-Use `{"type":"spouse","id":"…"}` with an existing record UUID in place of the ellipsis to link a contact. Links are directional. Use `rolodex links ID` to resolve names and follow IDs with `show`. New links require an existing target. Links to missing records are marked as missing. Named external contacts need no record. Profile URLs are never fetched.
+Use `{"type":"spouse","id":"…"}` with an existing record UUID in place of the ellipsis to link a contact. Links are directional. Use `rolodex links ID` to resolve names and follow IDs with `show`. New links require an existing target. Links already on the contact stay as they are when their target is gone. Links to missing records are marked as missing. Named external contacts need no record. Profile URLs are never fetched.
 
 Use `photos` with the same fields as attachments and standard base64. Original JPEG, PNG and WebP photos up to 40 megapixels are preserved. Attachments are opaque and should be treated as untrusted. The limit is 10 photos, 10 attachments and 16 MiB total after base64, JSON and encryption. Other collections allow 100 entries.
 
@@ -51,7 +51,7 @@ The local client encrypts UTF-8 JSON using AES-256-GCM. The binary envelope cont
 
 Run `rolodex search` for the alphabetical active list or `rolodex search "west library"` to narrow it. Every case-insensitive word must occur somewhere in the record. Search includes meeting place, tags, compact numbers, custom labels and values, dates, relationship types, linked IDs, outward names and filenames. Use `links` to see linked contacts by name. File contents are excluded.
 
-Use `rolodex archive ID REVISION`, then `rolodex search --archived "west"` for the archive. Restore with `rolodex restore ID NEW_REVISION`. This changes only the archive flag. Direct access by ID still works. Archived contacts remain encrypted on the service.
+Use `rolodex archive ID REVISION`, then `rolodex search --archived "west"` for the archive. Restore with `rolodex restore ID NEW_REVISION`. This changes only the archive flag and the `archived_on` date. Delete an archived contact for good with `rolodex delete ID REVISION`. This cannot be undone. Direct access by ID still works. Archived contacts remain encrypted on the service.
 
 The client reads each encrypted record to search locally. A full scan takes one request per record plus paginated ID requests. Neither queries nor a plaintext index go to the service. Changes during a scan may appear on the next search.
 

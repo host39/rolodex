@@ -31,10 +31,10 @@ rolodex-phone
 
 Run `rolodex-phone` after changes, then request sync in DAVx⁵ or wait for its next interval. The command runs once and reports counts. Check the native contact, place a test call and send a message from the selected number. Verify the name and available photo, the absence of private fields and the absence of the unselected contact in this account. Caller photo presentation depends on the device and apps.
 
-Setting `phone_sync` to `false`, archiving or clearing all numbers removes the managed card on the next successful sync. Restoring a still-selected person adds it back. Confirm removal in Contacts after DAVx⁵ sync. Previous call history, cached messages and backups may remain. To disconnect, deselect contacts and finish both sync steps before removing the account or credentials.
+Setting `phone_sync` to `false`, archiving, deleting or clearing all numbers removes the managed card on the next successful sync. Restoring a still-selected person adds it back. Confirm removal in Contacts after DAVx⁵ sync. Previous call history, cached messages and backups may remain. To disconnect, deselect contacts and finish both sync steps before removing the account or credentials.
 
 ## Recovery
 
-Keep one writer and back up `${XDG_STATE_HOME:-~/.local/state}/rolodex/phone.sqlite` privately. It stores opaque identifiers and fingerprints bound to the vault, key, server URL and account. Never reuse it for another book. If lost, restore the state before syncing. Missing source records alone do not trigger deletion.
+Keep one writer and back up `${XDG_STATE_HOME:-~/.local/state}/rolodex/phone.sqlite` privately. It stores opaque identifiers and fingerprints bound to the vault, key, server URL and account. Never reuse it for another book. If lost, restore the state before syncing. A contact deleted from the vault loses its card. When the vault returns no contacts at all, every card stays.
 
 After an interruption, run the command again. Completed changes persist. Matching cards are left alone. Conflicts return a nonzero status and protect changed or unrecognized cards against replacement or removal. Check the dedicated book, preserve any independent edits elsewhere, resolve the conflicting card manually and rerun both sync steps. A failed sync can leave stale phone entries until resolved.
