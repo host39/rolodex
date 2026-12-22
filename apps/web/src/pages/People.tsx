@@ -4,12 +4,13 @@ import { Dialog } from "@web/components/Dialog";
 import { Input, useStep } from "@web/components/Form";
 import type { Question } from "@web/dialogs/Confirm";
 import { Setting } from "@web/pages/Settings";
+import { server } from "@web/shell";
 import type { Person } from "@web/types";
 import { useRead } from "@web/vault";
 import { Copy } from "lucide-react";
 import { type FormEvent, useCallback, useState } from "react";
 
-const toLink = (enrollment: string) => `${window.location.origin}/#enroll=${enrollment}`;
+const toLink = (enrollment: string) => `${server.get()}/#enroll=${enrollment}`;
 
 function HandOut({
   username,

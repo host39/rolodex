@@ -1,5 +1,5 @@
 import { Toggle } from "@web/components/Controls";
-import { saveFile } from "@web/media";
+import { saveFile } from "@web/shell";
 import { Copy, Download } from "lucide-react";
 import { useState } from "react";
 

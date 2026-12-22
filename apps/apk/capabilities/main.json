@@ -1,0 +1,7 @@
+{
+  "identifier": "main",
+  "description": "The page may only use the commands of the shell.",
+  "windows": ["main"],
+  "platforms": ["android"],
+  "permissions": ["shell:default"]
+}

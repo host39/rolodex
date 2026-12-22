@@ -3,6 +3,7 @@ import { Toggle } from "@web/components/Controls";
 import { Gate, Input, useStep } from "@web/components/Form";
 import { RecoveryKey } from "@web/components/RecoveryKey";
 import { hasSecurityKeys } from "@web/securityKeys";
+import { onAndroid } from "@web/shell";
 import type { WayKind } from "@web/types";
 import { useEffect, useState } from "react";
 
@@ -34,6 +35,44 @@ const WAYS: Record<WayKind, { title: string; field: string; text: string; autoCo
     },
   };
 const ORDER: WayKind[] = ["password", "security_key", "passphrase", "recovery_key"];
+
+/** Opens an installed app with what the secret store of the system kept. */
+export function Reopen({
+  opened,
+  otherwise,
+}: {
+  opened: () => Promise<void>;
+  /** The other ways to unlock, or signing in again. */
+  otherwise: () => Promise<void>;
+}) {
+  const { busy, error, run } = useStep();
+  const open = () =>
+    run(async () => {
+      const access = await keys.recall();
+      if (access === "unlocked") await opened();
+      else if (access !== "refused") await otherwise();
+    });
+  // The first question comes without a tap.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: only once
+  useEffect(() => {
+    open();
+  }, []);
+  return (
+    <Gate
+      title="Unlock Rolodex"
+      text={onAndroid ? "Use Your Fingerprint or Screen Lock" : "This Computer Keeps Your Key"}
+      action="Unlock"
+      waiting="Opening…"
+      {...{ busy, error }}
+      submit={open}
+      more={
+        <button type="button" className="button quiet" onClick={() => run(otherwise)}>
+          Use Another Way
+        </button>
+      }
+    />
+  );
+}
 
 /** Opens the contacts with a way that the account has. */
 export function Unlock({

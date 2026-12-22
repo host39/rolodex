@@ -1,3 +1,4 @@
+import { inApp, send } from "@web/shell";
 import type { Host } from "#wasm/rolodex.js";
 
 const KEY_HEADER = "x-key-id";
@@ -56,6 +57,7 @@ function putRecord(records: IDBObjectStore, user: string, record: StoredRecord) 
 
 export const browser: Host = {
   async send(method, path, token, kid, body) {
+    if (inApp) return send(method, path, token, kid, body);
     const headers = new Headers();
     if (token) headers.set("Authorization", `Bearer ${token}`);
     if (kid) headers.set(KEY_HEADER, kid);

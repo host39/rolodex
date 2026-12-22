@@ -218,6 +218,7 @@ function ReplaceKey({ close }: { close: () => void }) {
 function describe({ userAgent }: SignedInDevice) {
   const find = (names: [string, string][]) => names.find(([mark]) => userAgent.includes(mark))?.[1];
   const browser = find([
+    ["Rolodex App", "Rolodex App"],
     ["Firefox/", "Firefox"],
     ["Edg/", "Edge"],
     ["Chrome/", "Chrome"],

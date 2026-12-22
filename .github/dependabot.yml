@@ -10,8 +10,11 @@ updates:
       dev-dependencies:
         dependency-type: development
 
+  # The server and the client, and the installed apps.
   - package-ecosystem: cargo
-    directory: /
+    directories:
+      - /
+      - /packages/native
     schedule:
       interval: weekly
     cooldown:
@@ -20,6 +23,13 @@ updates:
       rust-dependencies:
         patterns:
           - "*"
+
+  - package-ecosystem: gradle
+    directory: /apps/apk/gen/android
+    schedule:
+      interval: monthly
+    cooldown:
+      default-days: 7
 
   - package-ecosystem: github-actions
     directory: /

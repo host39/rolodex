@@ -1,5 +1,6 @@
 import { account } from "@web/api";
 import { Gate, Input, useStep } from "@web/components/Form";
+import { server } from "@web/shell";
 import type { Welcome } from "@web/types";
 import { useState } from "react";
 
@@ -7,15 +8,51 @@ function check(password: string, again: string) {
   if (password !== again) throw Error("The Two Passwords Are Different");
 }
 
+/** Asks an installed app's owner for the server. */
+export function ChooseServer({ failure, chosen }: { failure?: string; chosen: () => void }) {
+  const [address, setAddress] = useState(server.get() ?? "");
+  const { busy, error, run } = useStep();
+  return (
+    <Gate
+      title="Connect to Your Server"
+      text="Rolodex Talks to No Other Computer"
+      action="Continue"
+      error={error || failure || ""}
+      {...{ busy }}
+      submit={() =>
+        run(async () => {
+          server.set(address);
+          await chosen();
+        })
+      }
+    >
+      <Input
+        label="Address"
+        required
+        placeholder="https://rolodex.example.com"
+        inputMode="url"
+        autoComplete="url"
+        autoCapitalize="none"
+        spellCheck="false"
+        value={address}
+        change={setAddress}
+      />
+    </Gate>
+  );
+}
+
 /** Signs in, or creates an account where the server allows it. */
 export function SignIn({
   welcome,
   notice,
   signedIn,
+  chooseServer,
 }: {
   welcome: Welcome;
   notice?: string;
   signedIn: () => Promise<void>;
+  /** Only an installed app can go to another server. */
+  chooseServer?: () => void;
 }) {
   const [creating, setCreating] = useState(welcome.needsSetup);
   const [username, setUsername] = useState("");
@@ -31,6 +68,11 @@ export function SignIn({
       } else await account.signIn(username.trim(), password);
       await signedIn();
     });
+  const anotherServer = chooseServer && (
+    <button type="button" className="button quiet" onClick={chooseServer}>
+      Use Another Server
+    </button>
+  );
   const usernameField = (
     <Input
       label="Username"
@@ -54,11 +96,14 @@ export function SignIn({
         action="Create Account"
         {...{ busy, error, submit }}
         more={
-          !welcome.needsSetup && (
-            <button type="button" className="button quiet" onClick={() => setCreating(false)}>
-              I Have an Account
-            </button>
-          )
+          <>
+            {!welcome.needsSetup && (
+              <button type="button" className="button quiet" onClick={() => setCreating(false)}>
+                I Have an Account
+              </button>
+            )}
+            {anotherServer}
+          </>
         }
       >
         {welcome.needsSetup && (
@@ -98,11 +143,14 @@ export function SignIn({
       waiting="Signing In…"
       {...{ busy, error, submit }}
       more={
-        welcome.registration !== "off" && (
-          <button type="button" className="button quiet" onClick={() => setCreating(true)}>
-            Create an Account
-          </button>
-        )
+        <>
+          {welcome.registration !== "off" && (
+            <button type="button" className="button quiet" onClick={() => setCreating(true)}>
+              Create an Account
+            </button>
+          )}
+          {anotherServer}
+        </>
       }
     >
       {usernameField}

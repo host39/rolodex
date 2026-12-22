@@ -3,11 +3,12 @@ import "@fontsource-variable/outfit";
 import "@web/styles/index.css";
 import { account, codeOf, keys, LOCKED, SIGNED_OUT } from "@web/api";
 import { AppLoading } from "@web/components/AppLoading";
-import { Enroll, SignIn } from "@web/pages/SignIn";
-import { StartEncryption, Unlock } from "@web/pages/Unlock";
+import { ChooseServer, Enroll, SignIn } from "@web/pages/SignIn";
+import { Reopen, StartEncryption, Unlock } from "@web/pages/Unlock";
 import { Unreachable } from "@web/pages/Unreachable";
 import { Workspace } from "@web/pages/Workspace";
 import { usePreferences } from "@web/preferences";
+import { inApp, paintBars, secretStore, server } from "@web/shell";
 import type { Access, Welcome } from "@web/types";
 import { message } from "@web/vault";
 import { StrictMode, useCallback, useEffect, useState } from "react";
@@ -80,6 +81,8 @@ type Stage =
   | { name: "loading" }
   | { name: "failed"; failure: string }
   | { name: "enroll"; enrollment: string }
+  | { name: "server"; failure?: string }
+  | { name: "kept" }
   | { name: "sign-in"; welcome: Welcome; notice?: string }
   | { name: Access };
 
@@ -92,6 +95,9 @@ function takeEnrollment() {
 
 const invited = takeEnrollment();
 
+/** What a locked app shows. A phone asks for a fingerprint before anything else. */
+const locked = (): Stage => ({ name: secretStore.isUsed() ? "kept" : "locked" });
+
 function App() {
   const [preferences, set] = usePreferences();
   const [stage, setStage] = useState<Stage>(
@@ -99,11 +105,13 @@ function App() {
   );
 
   const greet = useCallback(async (notice?: string) => {
-    account.forgetSession();
+    await account.forgetSession();
+    if (!server.get()) return setStage({ name: "server" });
     try {
       setStage({ name: "sign-in", welcome: await account.greet(), notice });
     } catch (reason) {
-      setStage({ name: "failed", failure: message(reason) });
+      const failure = message(reason);
+      setStage(inApp ? { name: "server", failure } : { name: "failed", failure });
     }
   }, []);
   /** The contacts are readable now. A copy from an earlier visit is good enough to start with. */
@@ -114,6 +122,8 @@ function App() {
       if (codeOf(reason) !== "UNREACHABLE") throw reason;
     }
     setStage({ name: "unlocked" });
+    // Without it, the app asks for the password the next time.
+    await keys.keepUnlocked().catch(() => {});
   }, []);
   const signedIn = useCallback(async () => {
     const access = await keys.open();
@@ -123,7 +133,8 @@ function App() {
   const start = useCallback(async () => {
     setStage({ name: "loading" });
     try {
-      if (await account.isSignedIn()) await signedIn();
+      if (secretStore.isUsed()) setStage({ name: "kept" });
+      else if (await account.isSignedIn()) await signedIn();
       else await greet();
     } catch (reason) {
       if (codeOf(reason) !== "SIGNED_OUT") setStage({ name: "failed", failure: message(reason) });
@@ -131,27 +142,28 @@ function App() {
   }, [greet, signedIn]);
   const lock = useCallback(async () => {
     await keys.lock();
-    setStage({ name: "locked" });
+    setStage(locked());
   }, []);
   const signOut = useCallback(async () => {
     await account.signOut();
     await greet();
   }, [greet]);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: each page has a background
+  useEffect(paintBars, [stage.name]);
   useEffect(() => {
     if (!invited) start();
   }, [start]);
   useEffect(() => {
-    const locked = () =>
-      setStage((stage) => (stage.name === "unlocked" ? { name: "locked" } : stage));
+    const ask = () => setStage((stage) => (stage.name === "unlocked" ? { name: "locked" } : stage));
     const signedOut = () => {
       keys.lock();
       greet("Your Session Has Ended. Sign In Again.");
     };
-    window.addEventListener(LOCKED, locked);
+    window.addEventListener(LOCKED, ask);
     window.addEventListener(SIGNED_OUT, signedOut);
     return () => {
-      window.removeEventListener(LOCKED, locked);
+      window.removeEventListener(LOCKED, ask);
       window.removeEventListener(SIGNED_OUT, signedOut);
     };
   }, [greet]);
@@ -168,8 +180,26 @@ function App() {
           done={() => greet("Your Password Is Saved. Sign In With It.")}
         />
       );
+    case "server":
+      return <ChooseServer failure={stage.failure} chosen={() => greet()} />;
+    case "kept":
+      return (
+        <Reopen
+          opened={unlocked}
+          otherwise={async () =>
+            (await account.isSignedIn()) ? setStage({ name: "locked" }) : greet()
+          }
+        />
+      );
     case "sign-in":
-      return <SignIn welcome={stage.welcome} notice={stage.notice} signedIn={signedIn} />;
+      return (
+        <SignIn
+          welcome={stage.welcome}
+          notice={stage.notice}
+          signedIn={signedIn}
+          chooseServer={inApp ? () => setStage({ name: "server" }) : undefined}
+        />
+      );
     case "new":
       return <StartEncryption unlocked={unlocked} />;
     case "locked":

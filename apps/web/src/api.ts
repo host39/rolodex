@@ -1,6 +1,7 @@
 import { browser } from "@web/device";
 import { today } from "@web/format";
 import { createCredential, readCredential } from "@web/securityKeys";
+import { inApp, secretStore } from "@web/shell";
 import type {
   Access,
   Changes,
@@ -51,14 +52,22 @@ async function run<Result>(step: (client: Rolodex) => Result | Promise<Result>):
     if (code === "SIGNED_OUT") window.dispatchEvent(new Event(SIGNED_OUT));
     throw reason;
   } finally {
-    // A reload keeps this tab signed in. The key is never stored.
+    // A reload keeps this tab signed in. The key is never stored. An app has its secret store.
     const session = client.session();
-    if (session) sessionStorage.setItem(SESSION, session);
+    if (session && !inApp) sessionStorage.setItem(SESSION, session);
   }
 }
 
 async function read<Result>(step: (client: Rolodex) => string | Promise<string>): Promise<Result> {
   return JSON.parse(await run(step));
+}
+
+/** Lets the app open again without a password. It asks again only after something changed. */
+async function keepUnlocked(wanted = secretStore.isWanted()) {
+  if (!wanted) return;
+  const client = await started;
+  const secret = JSON.stringify({ session: client.session(), keys: client.exportKeys() });
+  await secretStore.keep(secret);
 }
 
 const site = () => window.location.hostname;
@@ -71,17 +80,22 @@ export const account = {
     run((client) => client.signUp(username, password, setupToken)),
   enroll: (enrollment: string, password: string) =>
     run((client) => client.enroll(enrollment, password)),
-  changePassword: (current: string, next: string) =>
-    run((client) => client.changePassword(current, next)),
+  async changePassword(current: string, next: string) {
+    await run((client) => client.changePassword(current, next));
+    await keepUnlocked();
+  },
   isSignedIn: () => run((client) => Boolean(client.session())),
   /** Forgets the session without the server, which ended it already. */
-  forgetSession: () => sessionStorage.removeItem(SESSION),
+  async forgetSession() {
+    sessionStorage.removeItem(SESSION);
+    await secretStore.forget();
+  },
   whoAmI: () =>
     read<{ username: string; isAdministrator: boolean }>((client) => client.session() ?? "{}"),
   async signOut() {
     photos.clear();
     await run((client) => client.signOut());
-    sessionStorage.removeItem(SESSION);
+    await account.forgetSession();
   },
   devices: () => read<SignedInDevice[]>((client) => client.devices()),
   endDevice: (id: string) => run((client) => client.endDevice(id)),
@@ -107,6 +121,20 @@ export const keys = {
       const secret = await readCredential(client.askSecurityKey(site()));
       await client.unlock(JSON.stringify({ kind: "security_key", secret }));
     }),
+  keepUnlocked,
+  /**
+   * Opens with what the secret store kept. `refused` when the person did not approve, and
+   * `signed-out` when nothing is left.
+   */
+  async recall(): Promise<Access | "refused" | "signed-out"> {
+    const { secret, refused } = await secretStore.recall();
+    if (!secret) return refused ? "refused" : "signed-out";
+    const { session, keys } = JSON.parse(secret);
+    return read((client) => {
+      client.resume(session);
+      return client.unlockWithKeys(keys);
+    });
+  },
   lock() {
     photos.clear();
     return run((client) => client.lock());
@@ -129,8 +157,10 @@ export const keys = {
       }
     }),
   removeWay: (id: string) => run((client) => client.removeWay(id)),
-  replace: (password: string, recoveryKey: string) =>
-    run((client) => client.replaceKey(password, recoveryKey)),
+  async replace(password: string, recoveryKey: string) {
+    await run((client) => client.replaceKey(password, recoveryKey));
+    await keepUnlocked();
+  },
   /** Reads what other devices changed. */
   async sync() {
     if (await run((client) => client.sync())) window.dispatchEvent(new Event(CHANGED));

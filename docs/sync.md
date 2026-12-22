@@ -9,6 +9,7 @@ Contacts, photos and files are encrypted on the device before they leave it, for
 | Where | What is there |
 | --- | --- |
 | Memory of an unlocked device | The key and the open contacts |
+| Secret store of the system, only for an installed app | The key and the session. [Android](../apps/apk/README.md#what-stays-on-the-phone) asks for a fingerprint or the screen lock each time |
 | Storage of the device | Encrypted contacts and small copies of photos, their ids, revisions and sizes, and the user name |
 | Server | Encrypted contacts and files, their ids, revisions, sizes and times, which files belong to which contact, and the account: user name, sessions, and the key locked by each way to unlock |
 
@@ -51,7 +52,7 @@ These answers have a meaning for a device.
 
 ## Without a Connection
 
-Everything works from the encrypted copy on the device, in the browser and in the apps. Only signing in, a photo or file that is not on the device, and changes to keys, sessions and people need the server.
+Everything works from the encrypted copy on the device, in an installed app and in an open page. A browser still needs the server to load the page. Only signing in, a photo or file that is not on the device, and changes to keys, sessions and people need the server.
 
 A change that cannot reach the server is encrypted and kept on the device. It waits together with its files, survives a restart, and goes out at the next exchange. After a write without an answer, the device first looks whether the server stored it.
 

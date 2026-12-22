@@ -1,5 +1,7 @@
 /** Security keys and passkeys that unlock contacts, through the WebAuthn PRF extension. */
 
+import { inApp } from "@web/shell";
+
 interface Parser {
   parseCreationOptionsFromJSON(options: unknown): PublicKeyCredentialCreationOptions;
   parseRequestOptionsFromJSON(options: unknown): PublicKeyCredentialRequestOptions;
@@ -8,9 +10,11 @@ interface Parser {
 const parser = () =>
   (window as { PublicKeyCredential?: Parser }).PublicKeyCredential as Parser | undefined;
 
-/** An address without a name, such as `127.0.0.1`, cannot have security keys. */
+/** An address without a name, such as `127.0.0.1`, cannot have security keys, and an app has none. */
 export const hasSecurityKeys = () =>
-  Boolean(parser()?.parseCreationOptionsFromJSON) && !/^[\d.]+$|:/.test(window.location.hostname);
+  !inApp &&
+  Boolean(parser()?.parseCreationOptionsFromJSON) &&
+  !/^[\d.]+$|:/.test(window.location.hostname);
 
 const encode = (buffer: ArrayBuffer) =>
   btoa(String.fromCharCode(...new Uint8Array(buffer)))

@@ -1,7 +1,7 @@
 import { transfer } from "@web/api";
 import type { Question } from "@web/dialogs/Confirm";
 import { plural } from "@web/format";
-import { saveFile } from "@web/media";
+import { saveFile } from "@web/shell";
 import type { Changes, Contact } from "@web/types";
 import { Archive, Download, Merge, Smartphone, Tag, X } from "lucide-react";
 
@@ -59,7 +59,7 @@ export function SelectionBar({
             action: "Export",
             run: async () => {
               const content = await transfer.export({ ids: chosen.map(({ id }) => id) });
-              saveFile("rolodex-contacts.json", content);
+              await saveFile("rolodex-contacts.json", content);
             },
           })
         }

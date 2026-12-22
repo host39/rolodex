@@ -91,6 +91,13 @@ export default {
       ],
     },
     {
+      name: "native-no-contacts",
+      severity: "error",
+      comment: "packages/native only passes on what the page encrypted, and never reads it",
+      from: "rolodex-native",
+      to: ["rolodex-client", "rolodex-contracts", "rolodex-domain", "rsauth"],
+    },
+    {
       name: "contracts-only-shapes",
       severity: "error",
       comment: "packages/contracts only says what is exchanged",
