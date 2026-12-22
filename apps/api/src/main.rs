@@ -48,7 +48,7 @@ async fn authorize(State(vault): State<Vault>, request: Request, next: Next) -> 
 }
 
 fn unavailable(_: sqlx::Error) -> StatusCode {
-    tracing::error!("Database request failed");
+    tracing::error!("api.database.request-failed");
     StatusCode::SERVICE_UNAVAILABLE
 }
 
