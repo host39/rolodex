@@ -1,54 +1,41 @@
-import React, { useState } from "react";
 import {
-  Users,
-  Phone,
-  Mail,
-  MapPin,
-  Heart,
+  Archive,
   Cake,
   Globe,
+  Heart,
+  Mail,
+  MapPin,
   Paperclip,
   Pencil,
+  Phone,
   Plus,
-  Archive,
   Undo2,
   Unlink,
+  Users,
 } from "lucide-react";
-import {
-  Avatar,
-  Dialog,
-  Icon,
-  Actions,
-  Favorite,
-  Tags,
-  Tabs,
-  Toggle,
-  Close,
-  job,
-} from "./shared";
+import React, { useState } from "react";
 import { AddRelation } from "./Editor";
+import { Actions, Avatar, Close, Dialog, Favorite, Icon, job, Tabs, Tags, Toggle } from "./shared";
 
 function describe(link, people) {
   if (!link) return "";
-  return [link.type, link.name || people.get(link.id)?.data.name]
-    .filter(Boolean)
-    .join(" · ");
+  return [link.type, link.name || people.get(link.id)?.data.name].filter(Boolean).join(" · ");
 }
 function Graph({ records, open, small = false }) {
   const [page, setPage] = useState(0);
   const size = small || matchMedia("(max-width: 600px)").matches ? 6 : 12;
   const group = records.slice(page * size, page * size + size);
   const center = small ? records[0] : null;
-  const nodes = (
-    small ? records.slice(1 + page * size, 1 + (page + 1) * size) : group
-  ).map((record, index, array) => {
-    const angle = (2 * Math.PI * (index + 0.5)) / array.length;
-    return {
-      record,
-      x: 50 + 36 * Math.cos(angle),
-      y: 50 + 36 * Math.sin(angle),
-    };
-  });
+  const nodes = (small ? records.slice(1 + page * size, 1 + (page + 1) * size) : group).map(
+    (record, index, array) => {
+      const angle = (2 * Math.PI * (index + 0.5)) / array.length;
+      return {
+        record,
+        x: 50 + 36 * Math.cos(angle),
+        y: 50 + 36 * Math.sin(angle),
+      };
+    }
+  );
   const edges = [];
   for (const node of nodes) {
     edges.push([node, { x: 50, y: 50 }, !small]);
@@ -76,9 +63,7 @@ function Graph({ records, open, small = false }) {
             />
           ))}
         </svg>
-        <span className="center">
-          {center ? <Avatar record={center} size={50} /> : "You"}
-        </span>
+        <span className="center">{center ? <Avatar record={center} size={50} /> : "You"}</span>
         {nodes.map(({ record, x, y }, i) => (
           <button
             key={i}
@@ -99,10 +84,7 @@ function Graph({ records, open, small = false }) {
             Previous
           </button>
           {page + 1} / {pages}
-          <button
-            disabled={page + 1 >= pages}
-            onClick={() => setPage(page + 1)}
-          >
+          <button disabled={page + 1 >= pages} onClick={() => setPage(page + 1)}>
             Next
           </button>
         </footer>
@@ -110,28 +92,17 @@ function Graph({ records, open, small = false }) {
     </>
   );
 }
-export function Directory({
-  records,
-  people,
-  view,
-  open,
-  update,
-  selected,
-  toggle,
-  sort,
-  pin,
-}) {
+export function Directory({ records, people, view, open, update, selected, toggle, sort, pin }) {
   const ordered = [...records].sort(
-    (a, b) =>
-      a.data.name.localeCompare(b.data.name) * (sort === "A to Z" ? 1 : -1),
+    (a, b) => a.data.name.localeCompare(b.data.name) * (sort === "A to Z" ? 1 : -1)
   );
   if (view === "Relationships")
     return (
       <section className="panel">
         <Graph records={ordered} open={open} />
         <p className="legend">
-          Solid Lines Connect Linked Contacts on This Page. Dotted Lines Connect
-          You to Each Contact.
+          Solid Lines Connect Linked Contacts on This Page. Dotted Lines Connect You to Each
+          Contact.
         </p>
       </section>
     );
@@ -171,8 +142,7 @@ export function Directory({
                     <React.Fragment key={id}>
                       {!cards &&
                         title === "Everyone" &&
-                        letter !==
-                          items[index - 1]?.data.name[0]?.toUpperCase() && (
+                        letter !== items[index - 1]?.data.name[0]?.toUpperCase() && (
                           <h4 className="mobile">{letter}</h4>
                         )}
                       <article
@@ -227,7 +197,7 @@ export function Directory({
                 })}
               </div>
             </React.Fragment>
-          ),
+          )
       )}
     </section>
   );
@@ -245,16 +215,7 @@ function Item({ label, children, symbol: Symbol = Heart }) {
     </div>
   );
 }
-export function Detail({
-  record,
-  links,
-  people,
-  open,
-  close,
-  edit,
-  save,
-  update,
-}) {
+export function Detail({ record, links, people, open, close, edit, save, update }) {
   const { data } = record;
   const [tab, setTab] = useState("Overview"),
     [adding, setAdding] = useState(false);
@@ -323,9 +284,7 @@ export function Detail({
                 </Item>
               ))}
             </div>
-            {(data.met || links.length > 0) && (
-              <h4>How You Know {data.name.split(" ")[0]}</h4>
-            )}
+            {(data.met || links.length > 0) && <h4>How You Know {data.name.split(" ")[0]}</h4>}
             <div className="grid">
               <Item label="Where Met" symbol={Users}>
                 {data.met}
@@ -337,9 +296,7 @@ export function Detail({
               ))}
             </div>
             {(Object.keys(data.dates || {}).length > 0 ||
-              Object.keys(data.custom || {}).some(
-                (key) => !["Email", "City"].includes(key),
-              ) ||
+              Object.keys(data.custom || {}).some((key) => !["Email", "City"].includes(key)) ||
               data.likes?.length > 0 ||
               data.dislikes?.length > 0) && <h4>About</h4>}
             <div className="grid">
@@ -368,9 +325,7 @@ export function Detail({
         )}
         {tab === "Relationships" && (
           <>
-            {linked.length > 0 && (
-              <Graph records={[record, ...linked]} open={open} small />
-            )}
+            {linked.length > 0 && <Graph records={[record, ...linked]} open={open} small />}
             <div className="row">
               <h4 className="grow">{links.length} People</h4>
               <button onClick={() => setAdding(true)}>
@@ -395,9 +350,7 @@ export function Detail({
                   onClick={() => {
                     if (confirm("Remove This Relationship?"))
                       update(record, {
-                        relationships: data.relationships.filter(
-                          (_, i) => index !== i,
-                        ),
+                        relationships: data.relationships.filter((_, i) => index !== i),
                       });
                   }}
                 >
@@ -410,19 +363,14 @@ export function Detail({
         {tab === "Notes and Files" && (
           <>
             <p className="notes">{data.notes || "No Notes Yet"}</p>
-            {[...(data.photos || []), ...(data.attachments || [])].map(
-              (file, i) => (
-                <p key={i}>
-                  <a
-                    href={"data:application/octet-stream;base64," + file.data}
-                    download={file.name}
-                  >
-                    <Paperclip />
-                    {file.name}
-                  </a>
-                </p>
-              ),
-            )}
+            {[...(data.photos || []), ...(data.attachments || [])].map((file, i) => (
+              <p key={i}>
+                <a href={"data:application/octet-stream;base64," + file.data} download={file.name}>
+                  <Paperclip />
+                  {file.name}
+                </a>
+              </p>
+            ))}
           </>
         )}
       </div>

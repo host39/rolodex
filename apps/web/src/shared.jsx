@@ -1,5 +1,5 @@
+import { Mail, MessageSquare, Phone, Star, X } from "lucide-react";
 import React, { useEffect, useRef } from "react";
-import { X, Phone, MessageSquare, Mail, Star } from "lucide-react";
 
 export const path = (id) => "/api/contacts/" + encodeURIComponent(id);
 export async function request(url, method = "GET", payload, signal) {
@@ -13,21 +13,14 @@ export async function request(url, method = "GET", payload, signal) {
   });
   const result = await response.json().catch(() => null);
   if (!response.ok || result === null) {
-    if (response.status === 401 && url != "/api/session")
-      window.dispatchEvent(new Event("locked"));
+    if (response.status === 401 && url != "/api/session") window.dispatchEvent(new Event("locked"));
     throw Error(result?.error || "Cannot Reach the Local Rolodex Service");
   }
   return result;
 }
 export function Icon({ name, children, ...props }) {
   return (
-    <button
-      className="icon"
-      aria-label={name}
-      title={name}
-      type="button"
-      {...props}
-    >
+    <button className="icon" aria-label={name} title={name} type="button" {...props}>
       {children}
     </button>
   );
@@ -82,11 +75,7 @@ export function Avatar({ record, size = 32 }) {
       style={{ width: size, height: size, fontSize: size * 0.36 }}
     >
       {photo ? (
-        <img
-          loading="lazy"
-          alt=""
-          src={path(record.id) + "/photo?v=" + record.revision}
-        />
+        <img loading="lazy" alt="" src={path(record.id) + "/photo?v=" + record.revision} />
       ) : (
         initials
       )}
@@ -113,8 +102,7 @@ export function Favorite({ record, update }) {
     </Icon>
   );
 }
-export const job = (data) =>
-  [data.work, data.employer].filter(Boolean).join(", ");
+export const job = (data) => [data.work, data.employer].filter(Boolean).join(", ");
 export function Actions({ data, compact }) {
   const number = data.numbers?.[0],
     email = data.custom?.Email;
@@ -130,17 +118,12 @@ export function Actions({ data, compact }) {
             <a
               key={label}
               aria-label={label}
-              href={
-                scheme +
-                encodeURIComponent(address)
-                  .replace("%40", "@")
-                  .replace("%2B", "+")
-              }
+              href={scheme + encodeURIComponent(address).replace("%40", "@").replace("%2B", "+")}
             >
               <Symbol />
               {!compact && label}
             </a>
-          ),
+          )
       )}
     </div>
   );

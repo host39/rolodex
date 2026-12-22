@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 
 async function fixture(page) {
   let unlocked = false,
@@ -40,10 +40,8 @@ async function fixture(page) {
       return reply({
         records: records.filter(
           (record) =>
-            !!record.data.archived ===
-              (url.searchParams.get("archived") === "true") &&
-            (!url.searchParams.has("q") ||
-              record.data.met === url.searchParams.get("q")),
+            !!record.data.archived === (url.searchParams.get("archived") === "true") &&
+            (!url.searchParams.has("q") || record.data.met === url.searchParams.get("q"))
         ),
       });
     const item = records.find((record) => record.id === id);
@@ -57,9 +55,7 @@ async function fixture(page) {
       return reply({
         links: item.data.relationships.map((link) => ({
           ...link,
-          name:
-            records.find((entry) => entry.id === link.id)?.data.name ||
-            link.name,
+          name: records.find((entry) => entry.id === link.id)?.data.name || link.name,
         })),
       });
     return reply(item);
@@ -74,11 +70,8 @@ async function fixture(page) {
     },
   };
 }
-const click = (page, name) =>
-  page.getByRole("button", { name, exact: true }).click();
-test("create, query, conflict, edit, link, archive and restore", async ({
-  page,
-}) => {
+const click = (page, name) => page.getByRole("button", { name, exact: true }).click();
+test("create, query, conflict, edit, link, archive and restore", async ({ page }) => {
   const { setConflict, records } = await fixture(page);
   await click(page, "New Contact");
   await page.getByLabel("First Name").fill("Alex");
@@ -96,21 +89,12 @@ test("create, query, conflict, edit, link, archive and restore", async ({
   await click(page.getByRole("dialog"), "Relationships");
   await click(page, "Add Relationship");
   await page.getByRole("combobox", { name: "Person" }).selectOption("one");
-  await click(
-    page.getByRole("dialog", { name: "Add Relationship" }),
-    "Add Relationship",
-  );
-  await expect(
-    page.getByRole("button", { name: "Open", exact: true }),
-  ).toBeVisible();
-  expect(records[1].data.relationships).toEqual([
-    { type: "Friend", id: "one" },
-  ]);
+  await click(page.getByRole("dialog", { name: "Add Relationship" }), "Add Relationship");
+  await expect(page.getByRole("button", { name: "Open", exact: true })).toBeVisible();
+  expect(records[1].data.relationships).toEqual([{ type: "Friend", id: "one" }]);
   await page.keyboard.press("Escape");
   await page.getByRole("searchbox").fill("Festival");
-  await expect(
-    page.getByRole("button", { name: "Open Charlie Lake" }),
-  ).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Open Charlie Lake" })).toHaveCount(0);
   await click(page, "Open Alex West");
   await click(page, "Archive");
   await expect(page.getByText("No Matching Contacts")).toBeVisible();
@@ -138,16 +122,12 @@ test("phone, dark theme, cards, map and lock", async ({ page }) => {
   await page.keyboard.press("Escape");
   await click(page, "Relationships");
   await expect(page.getByText("You", { exact: true })).toBeVisible();
-  await expect
-    .poll(() => page.evaluate(() => document.body.scrollWidth))
-    .toBeLessThanOrEqual(390);
+  await expect.poll(() => page.evaluate(() => document.body.scrollWidth)).toBeLessThanOrEqual(390);
   await click(page, "Menu");
   await click(page, "Lock Rolodex");
   await expect(page.getByLabel("Unlock Code")).toBeVisible();
 });
-test("import previews warnings and waits for explicit confirmation", async ({
-  page,
-}) => {
+test("import previews warnings and waits for explicit confirmation", async ({ page }) => {
   await fixture(page);
   let applied = false;
   await page.route("**/api/import/**", (route) => {
@@ -172,21 +152,14 @@ test("import previews warnings and waits for explicit confirmation", async ({
     mimeType: "text/csv",
     buffer: Buffer.from("name\nJess\n"),
   });
-  await expect(
-    page.getByText("Only supported contact fields are imported."),
-  ).toBeVisible();
+  await expect(page.getByText("Only supported contact fields are imported.")).toBeVisible();
   expect(applied).toBe(false);
-  await page
-    .getByRole("button", { name: "Import", exact: true })
-    .last()
-    .click();
+  await page.getByRole("button", { name: "Import", exact: true }).last().click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   expect(applied).toBe(true);
 });
 
-test("unverified replacements need an unchanged proposal and confirmation", async ({
-  page,
-}) => {
+test("unverified replacements need an unchanged proposal and confirmation", async ({ page }) => {
   await fixture(page);
   let writes = 0;
   await page.route("**/api/proposals/**", (route) => {
@@ -209,9 +182,7 @@ test("unverified replacements need an unchanged proposal and confirmation", asyn
   await click(page, "Preview Changes");
   await expect(page.getByText("Unverified Suggestion")).toBeVisible();
   await input.fill('{"changes":{"work":"Principal"}} ');
-  await expect(page.getByRole("button", { name: "Apply Changes" })).toHaveCount(
-    0,
-  );
+  await expect(page.getByRole("button", { name: "Apply Changes" })).toHaveCount(0);
   expect(writes).toBe(0);
   await click(page, "Preview Changes");
   await click(page, "Apply Changes");
