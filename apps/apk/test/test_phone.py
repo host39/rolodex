@@ -113,8 +113,16 @@ def hide_keyboard():
         time.sleep(1)
 
 
-def enter_pin(title):
-    see(title)
+def enter_pin():
+    """Answers Android's own prompt, which is not part of the app."""
+
+    def find(nodes):
+        kinds = [kind for _, kind, _ in nodes]
+        return (
+            "android.webkit.WebView" not in kinds and "android.widget.EditText" in kinds
+        )
+
+    wait(find, "PIN prompt")
     time.sleep(1)
     shell("input", "text", PIN)
     shell("input", "keyevent", "KEYCODE_ENTER")
@@ -174,11 +182,11 @@ class PhoneTests(Service):
         fill(0, f"http://127.0.0.1:{PORT}", erase=len("https://"))
         fill(1, self.server.token)
         hide_keyboard()
-        tap("Key File")
+        tap("Choose Your Key File")
         tap(KEY_FILE)
         see("Connect This Phone")
         tap("Connect")
-        enter_pin("Protect Your Vault Key")
+        enter_pin()
         see("Open Charlie Lake")
         time.sleep(1)
         shot("contacts")
@@ -205,14 +213,14 @@ class PhoneTests(Service):
         see("Unlock Rolodex")
         shot("unlock")
         tap("Unlock With Screen Lock")
-        enter_pin("Unlock Rolodex")
+        enter_pin()
         see("Open Robin")
 
         # A new process has no key until the owner unlocks again.
         shell("am", "force-stop", APP)
         start()
         tap("Unlock With Screen Lock")
-        enter_pin("Unlock Rolodex")
+        enter_pin()
         see("Open Charlie Lake")
 
         tap("Menu")

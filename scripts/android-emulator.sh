@@ -19,7 +19,7 @@ if ! timeout 900 "$tools/sdkmanager" --install emulator platform-tools "$image" 
   exit 1
 fi
 # A here-string, not a pipe: avdmanager may not read the answer, and pipefail would fail on it.
-timeout 120 "$tools/avdmanager" create avd --force --name rolodex --package "$image" <<< no ||
+timeout 120 "$tools/avdmanager" create avd --force --name rolodex --device pixel_6 --package "$image" <<< no ||
   { echo "avdmanager could not create the device" >&2; exit 1; }
 [[ -f "$ANDROID_AVD_HOME/rolodex.ini" ]] ||
   { echo "avdmanager did not write $ANDROID_AVD_HOME/rolodex.ini" >&2; exit 1; }
