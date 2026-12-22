@@ -1,8 +1,8 @@
-import { LOCKED } from "@web/api";
 import { Failure, IconButton, Segmented, Toggle } from "@web/components/Controls";
 import { Dialog } from "@web/components/Dialog";
 import type { Question } from "@web/dialogs/Confirm";
-import { onPhone, ask as phone } from "@web/phone";
+import { Account } from "@web/pages/Account";
+import { People } from "@web/pages/People";
 import {
   ACCENTS,
   COLUMNS,
@@ -14,12 +14,19 @@ import {
 } from "@web/preferences";
 import type { Changes, Contact } from "@web/types";
 import { message, type Vault } from "@web/vault";
-import { ArrowLeft, Check, LockKeyhole, Pencil } from "lucide-react";
+import { ArrowLeft, Check, Pencil } from "lucide-react";
 import { type ReactNode, useState } from "react";
 
-const SECTIONS = ["General", "Fields and Labels", "Phone Sync", "Privacy and Assistant"] as const;
+const SECTIONS = [
+  "General",
+  "Fields and Labels",
+  "Phone Sync",
+  "Account and Encryption",
+  "People",
+  "Assistant",
+] as const;
 
-function Setting({
+export function Setting({
   name,
   description,
   children,
@@ -320,92 +327,38 @@ function PhoneSync({
         value={preferences.syncNewContacts}
         toggle={(on) => set("syncNewContacts", on)}
       />
-      <Setting
-        name="Your Phone"
-        description="Run rolodex-phone on Your Computer, Then Sync the Address Book on Your Phone"
-      />
+      <Setting name="Your Phone" description="The Android App Will Put These Contacts on It" />
     </>
   );
 }
 
 const LOCK_CHOICES = [5, 15, 30, 60];
 
-function Privacy({
-  preferences,
-  set,
-  ask,
-}: {
-  preferences: Preferences;
-  set: SetPreference;
-  ask: (question: Question) => void;
-}) {
-  const disconnect = () =>
-    ask({
-      title: "Disconnect This Phone?",
-      text: "Your Contacts Stay on Your Server. You Need the Key File to Connect Again.",
-      action: "Disconnect",
-      run: async () => {
-        await phone("forget", {});
-        window.dispatchEvent(new Event(LOCKED));
-      },
-    });
+function LockAfter({ preferences, set }: { preferences: Preferences; set: SetPreference }) {
   return (
-    <>
-      <p className="good">
-        <LockKeyhole />
-        Your Contacts Are End-to-End Encrypted. The Server Only Stores Locked Data.
-      </p>
-      {onPhone ? (
-        <>
-          <Setting
-            name="Encryption Key"
-            description="Sealed on This Phone by Your Screen Lock. Keep a Backup of the Key File, Because Nothing Else Opens Your Contacts."
-          />
-          <Setting
-            name="This Phone"
-            description="Disconnecting Removes the Key, the Token and Rolodex's Copy of Your Contacts"
-          >
-            <button type="button" className="button danger" onClick={disconnect}>
-              Disconnect
-            </button>
-          </Setting>
-        </>
-      ) : (
-        <>
-          <Setting
-            name="Encryption Key"
-            description="A File on This Computer. Back It Up, Because Nothing Else Opens Your Contacts."
-          />
-          <Setting
-            name="Unlock Code"
-            description="New Each Time Rolodex Starts, Shown Where You Started It"
-          />
-        </>
-      )}
-      <Setting name="Lock After">
-        <select
-          aria-label="Lock After"
-          value={preferences.lockAfter}
-          onChange={({ target }) => set("lockAfter", Number(target.value))}
-        >
-          {LOCK_CHOICES.map((minutes) => (
-            <option key={minutes} value={minutes}>
-              {minutes} Minutes Away
-            </option>
-          ))}
-          <option value={0}>Only When I Lock It</option>
-        </select>
-      </Setting>
-      <h4>Assistant</h4>
-      <Setting
-        name="What It Can Read"
-        description="Only the Contacts and Fields You List When You Start the MCP Server"
-      />
-      <Setting
-        name="What It Can Change"
-        description="Nothing. It Suggests, and You Decide in Review."
-      />
-    </>
+    <Setting name="Lock After">
+      <select
+        aria-label="Lock After"
+        value={preferences.lockAfter}
+        onChange={({ target }) => set("lockAfter", Number(target.value))}
+      >
+        {LOCK_CHOICES.map((minutes) => (
+          <option key={minutes} value={minutes}>
+            {minutes} Minutes Away
+          </option>
+        ))}
+        <option value={0}>Only When I Lock It</option>
+      </select>
+    </Setting>
+  );
+}
+
+function Assistant() {
+  return (
+    <Setting
+      name="What It Can Change"
+      description="Nothing. It Suggests, and You Decide in Review."
+    />
   );
 }
 
@@ -416,6 +369,8 @@ export function Settings({
   ask,
   back,
   showSynced,
+  signOut,
+  isAdministrator,
 }: {
   vault: Vault;
   preferences: Preferences;
@@ -423,6 +378,8 @@ export function Settings({
   ask: (question: Question) => void;
   back: () => void;
   showSynced: () => void;
+  signOut: () => Promise<void>;
+  isAdministrator: boolean;
 }) {
   const [section, setSection] = useState<(typeof SECTIONS)[number]>("General");
   return (
@@ -435,7 +392,7 @@ export function Settings({
       <h1>Settings</h1>
       <div className="settings">
         <nav aria-label="Settings">
-          {SECTIONS.map((name) => (
+          {SECTIONS.filter((name) => name !== "People" || isAdministrator).map((name) => (
             <button
               type="button"
               key={name}
@@ -451,7 +408,13 @@ export function Settings({
           {section === "General" && <General {...{ preferences, set }} />}
           {section === "Fields and Labels" && <FieldsAndLabels vault={vault} />}
           {section === "Phone Sync" && <PhoneSync {...{ vault, preferences, set, showSynced }} />}
-          {section === "Privacy and Assistant" && <Privacy {...{ preferences, set, ask }} />}
+          {section === "Account and Encryption" && (
+            <Account {...{ ask, signOut }}>
+              <LockAfter {...{ preferences, set }} />
+            </Account>
+          )}
+          {section === "People" && <People ask={ask} />}
+          {section === "Assistant" && <Assistant />}
         </section>
       </div>
     </main>

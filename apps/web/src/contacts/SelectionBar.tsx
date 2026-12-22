@@ -1,7 +1,7 @@
 import { transfer } from "@web/api";
 import type { Question } from "@web/dialogs/Confirm";
 import { plural } from "@web/format";
-import { saveJson } from "@web/media";
+import { saveFile } from "@web/media";
 import type { Changes, Contact } from "@web/types";
 import { Archive, Download, Merge, Smartphone, Tag, X } from "lucide-react";
 
@@ -58,8 +58,8 @@ export function SelectionBar({
             text: "The File Holds Every Detail, Note and Photo Without Encryption. Store It Privately.",
             action: "Export",
             run: async () => {
-              const result = await transfer.exportAll({ ids: chosen.map(({ id }) => id) });
-              await saveJson("rolodex-contacts.json", result);
+              const content = await transfer.export({ ids: chosen.map(({ id }) => id) });
+              saveFile("rolodex-contacts.json", content);
             },
           })
         }

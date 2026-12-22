@@ -38,7 +38,7 @@ function Results({
   filter: (filters: Filters) => void;
   showAll: () => void;
 }) {
-  const read = useCallback((signal: AbortSignal) => contacts.search({ q: [text] }, signal), [text]);
+  const read = useCallback(() => contacts.search({ q: [text] }), [text]);
   const { result, error, loading } = useRead(read, 200);
   const found = suggestions(overview.facets, text);
   return (

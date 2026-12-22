@@ -1,8 +1,9 @@
+import { files } from "@web/api";
 import { Failure } from "@web/components/Controls";
 import { Dialog } from "@web/components/Dialog";
 import { DropFile } from "@web/components/DropFile";
-import { readMedia } from "@web/media";
-import type { Media } from "@web/types";
+import { Photo } from "@web/components/Photo";
+import type { StoredFile } from "@web/types";
 import { message } from "@web/vault";
 import { useState } from "react";
 
@@ -14,8 +15,8 @@ export function ChoosePhoto({
   change,
   close,
 }: {
-  photos: Media[];
-  change: (photos: Media[]) => void;
+  photos: StoredFile[];
+  change: (photos: StoredFile[]) => void;
   close: () => void;
 }) {
   const [error, setError] = useState("");
@@ -23,8 +24,7 @@ export function ChoosePhoto({
   async function add(file: File) {
     setError("");
     try {
-      if (!TYPES.includes(file.type)) throw Error("Choose a JPEG, PNG or WebP Photo");
-      const photo = await readMedia(file);
+      const photo = await files.savePhoto(file);
       choose((current) => [photo, ...current]);
     } catch (reason) {
       setError(message(reason));
@@ -42,13 +42,12 @@ export function ChoosePhoto({
           {chosen.map((photo, index) => (
             <button
               type="button"
-              // biome-ignore lint/suspicious/noArrayIndexKey: two photos can share a name
-              key={`${photo.name}-${index}`}
+              key={photo.id}
               aria-pressed={!index}
               aria-label={`Use ${photo.name}`}
               onClick={() => choose([photo, ...chosen.filter((item) => item !== photo)])}
             >
-              <img alt="" src={`data:${photo.mime};base64,${photo.data}`} />
+              <Photo id={photo.preview ?? photo.id} />
             </button>
           ))}
         </div>

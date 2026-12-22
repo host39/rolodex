@@ -28,6 +28,8 @@ pub(crate) struct State {
     /// The current key, and then those that it replaced. Empty while locked.
     pub keys: Vec<Keys>,
     pub book: Book,
+    /// Counts what the book took over, to notice changes.
+    pub changes: u64,
     /// Records that did not open here.
     pub unreadable: BTreeSet<Uuid>,
     /// A file that the person looks at before it is imported.

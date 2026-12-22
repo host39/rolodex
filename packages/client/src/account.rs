@@ -39,6 +39,8 @@ pub struct Session {
     pub token: String,
     pub user_id: Uuid,
     pub username: String,
+    /// May manage the accounts of the server.
+    pub is_administrator: bool,
     /// Secret, and never stored. It is there after a sign-in, and unlocks an account that its
     /// password unlocks.
     #[serde(skip)]
@@ -55,6 +57,7 @@ struct SignedIn {
 struct User {
     id: Uuid,
     username: String,
+    role: String,
 }
 
 #[derive(Deserialize)]
@@ -237,6 +240,11 @@ impl<D: Device> Client<D> {
         self.repair_password_way().await
     }
 
+    /// The session to keep for [`Client::resume`].
+    pub fn session(&self) -> Option<Session> {
+        self.state.borrow().session.clone()
+    }
+
     /// Goes on with a session that the device kept.
     pub fn resume(&self, session: Session) {
         self.enter(session);
@@ -271,6 +279,7 @@ fn to_session(SignedIn { token, user }: SignedIn, export_key: &[u8]) -> Session 
         token,
         user_id: user.id,
         username: user.username,
+        is_administrator: user.role == "administrator",
         export_key: Some(export_key.to_vec()),
     }
 }

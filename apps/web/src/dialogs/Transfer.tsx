@@ -3,7 +3,7 @@ import { Failure, Tabs, Toggle } from "@web/components/Controls";
 import { Dialog } from "@web/components/Dialog";
 import { DropFile } from "@web/components/DropFile";
 import { plural } from "@web/format";
-import { readText, saveJson } from "@web/media";
+import { readText, saveFile } from "@web/media";
 import type { ImportPreview } from "@web/types";
 import { message } from "@web/vault";
 import { ContactRound, FileJson, List } from "lucide-react";
@@ -29,12 +29,13 @@ const SOURCES = [
     Icon: FileJson,
   },
 ];
+const MAX_IMPORT = 256 * 1024 * 1024;
 const TABS = ["Import", "Export"] as const;
 
 export function Transfer({ close, refresh }: { close: () => void; refresh: () => void }) {
   const [tab, setTab] = useState<(typeof TABS)[number]>("Import");
   const [source, setSource] = useState(SOURCES[0]);
-  const [preview, setPreview] = useState<ImportPreview & { text: string }>();
+  const [preview, setPreview] = useState<ImportPreview>();
   const [archivedOnly, setArchivedOnly] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -54,15 +55,14 @@ export function Transfer({ close, refresh }: { close: () => void; refresh: () =>
   const choose = (file: File) =>
     run(async () => {
       setPreview(undefined);
-      const text = await readText(file, 16 * 1024 * 1024);
-      setPreview({ ...(await transfer.preview(text)), text });
+      setPreview(await transfer.preview(await readText(file, MAX_IMPORT)));
     });
   const apply = () =>
     run(async () => {
       if (!preview) return;
       setPreview(undefined);
       try {
-        await transfer.apply(preview.text, preview.digest);
+        await transfer.apply();
         close();
       } finally {
         refresh();
@@ -70,8 +70,8 @@ export function Transfer({ close, refresh }: { close: () => void; refresh: () =>
     });
   const save = () =>
     run(async () => {
-      const result = await transfer.exportAll(archivedOnly ? { archived: true } : {});
-      await saveJson("rolodex-contacts.json", result);
+      const content = await transfer.export(archivedOnly ? "archived" : "all");
+      saveFile("rolodex-contacts.json", content);
       setConfirming(false);
     });
 

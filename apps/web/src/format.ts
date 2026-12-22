@@ -61,6 +61,9 @@ export function fieldText(value: Changes[keyof ContactData]): string {
     .join(", ");
 }
 
+/** The day where the person is, as `2025-12-31`. */
+export const today = () => new Date().toLocaleDateString("sv");
+
 export const monthName = (month: number) =>
   new Date(2000, month - 1, 1).toLocaleDateString("en-GB", { month: "long" });
 

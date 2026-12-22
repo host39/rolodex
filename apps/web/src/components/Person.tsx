@@ -1,4 +1,4 @@
-import { photoUrl } from "@web/api";
+import { Photo } from "@web/components/Photo";
 import { entry } from "@web/format";
 import type { Contact, ContactData } from "@web/types";
 import { Mail, MessageSquare, Phone, Star } from "lucide-react";
@@ -29,14 +29,13 @@ export function Avatar({
   contact?: Contact;
   size?: number;
 }) {
-  const photo = contact && (contact.hasPhoto || contact.data.photos?.length);
   return (
     <span
       aria-hidden="true"
       className={`avatar tone-${tone(name)}`}
       style={{ width: size, height: size, fontSize: Math.round(size * 0.37) }}
     >
-      {photo ? <img loading="lazy" alt="" src={photoUrl(contact)} /> : initials(name)}
+      {contact?.photo ? <Photo id={contact.photo}>{initials(name)}</Photo> : initials(name)}
     </span>
   );
 }

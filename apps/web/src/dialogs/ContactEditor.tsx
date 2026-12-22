@@ -1,6 +1,8 @@
+import { files } from "@web/api";
 import { Failure, IconButton, Toggle } from "@web/components/Controls";
 import { Dialog } from "@web/components/Dialog";
 import { Avatar } from "@web/components/Person";
+import { Photo } from "@web/components/Photo";
 import {
   changesOf,
   type Draft,
@@ -13,7 +15,6 @@ import { LabelPicker } from "@web/contacts/LabelPicker";
 import { AddRelationship } from "@web/dialogs/AddRelationship";
 import { ChoosePhoto } from "@web/dialogs/ChoosePhoto";
 import { firstName } from "@web/format";
-import { readMedia } from "@web/media";
 import type { Changes, Contact, Overview } from "@web/types";
 import { message } from "@web/vault";
 import { ImagePlus, Paperclip, Plus, Trash2, X } from "lucide-react";
@@ -202,16 +203,13 @@ function ExtraFields({
       {shown.has("Notes") && (
         <Field label="Notes" lines={4} value={draft.notes} change={(notes) => set({ notes })} />
       )}
-      {draft.attachments.map((file, index) => (
-        // biome-ignore lint/suspicious/noArrayIndexKey: two files can share a name
-        <div className="row file" key={`${file.name}-${index}`}>
+      {draft.attachments.map((file) => (
+        <div className="row file" key={file.id}>
           <Paperclip />
           <span className="grow">{file.name}</span>
           <IconButton
             name={`Remove ${file.name}`}
-            onClick={() =>
-              set({ attachments: draft.attachments.filter((_, position) => position !== index) })
-            }
+            onClick={() => set({ attachments: draft.attachments.filter((item) => item !== file) })}
           >
             <Trash2 />
           </IconButton>
@@ -288,7 +286,7 @@ export function ContactEditor({
     });
   const attach = (file: File) =>
     run(async () => {
-      const item = await readMedia(file);
+      const item = await files.saveAttachment(file);
       setDraft((current) => ({ ...current, attachments: [...current.attachments, item] }));
     });
 
@@ -301,7 +299,7 @@ export function ContactEditor({
       aria-label="Choose Photo"
       onClick={() => setPopup("photo")}
     >
-      {photo ? <img alt="" src={`data:${photo.mime};base64,${photo.data}`} /> : <ImagePlus />}
+      {photo ? <Photo id={photo.preview ?? photo.id} /> : <ImagePlus />}
     </button>
   );
   const names = (

@@ -1,4 +1,3 @@
-import { paintBars } from "@web/phone";
 import { useEffect, useState } from "react";
 
 export const THEMES = ["Light", "Dark", "System"] as const;
@@ -80,7 +79,6 @@ export function usePreferences(): [Preferences, SetPreference] {
       const dark = theme === "Dark" || (theme === "System" && system.matches);
       document.documentElement.dataset.theme = dark ? "Dark" : "Light";
       document.documentElement.dataset.accent = accent;
-      paintBars();
     };
     apply();
     system.addEventListener("change", apply);

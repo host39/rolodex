@@ -23,7 +23,7 @@ export function Archived({
   const query = text.trim();
   // biome-ignore lint/correctness/useExhaustiveDependencies: a new version asks for a new read
   const read = useCallback(
-    (signal: AbortSignal) => contacts.search(query ? { q: [query] } : {}, signal, true),
+    () => contacts.search(query ? { q: [query] } : {}, true),
     [query, version]
   );
   const { result, error, loading } = useRead(read, query ? 250 : 0);

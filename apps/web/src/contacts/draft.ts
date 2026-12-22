@@ -1,5 +1,5 @@
 import { entry, entryKey } from "@web/format";
-import type { Changes, ContactData, Media, StoredLink } from "@web/types";
+import type { Changes, ContactData, StoredFile, StoredLink } from "@web/types";
 
 /** Custom fields the editor shows by name. The record keeps whatever spelling it already has. */
 export const NAMED_FIELDS = ["Email", "City", "First Met", "Gift Ideas"] as const;
@@ -26,8 +26,8 @@ export interface Draft {
   dates: Pair[];
   custom: Pair[];
   tags: string[];
-  photos: Media[];
-  attachments: Media[];
+  photos: StoredFile[];
+  attachments: StoredFile[];
   relationships: StoredLink[];
   phoneSync: boolean;
 }
