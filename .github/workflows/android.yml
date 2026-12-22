@@ -105,6 +105,23 @@ jobs:
         timeout-minutes: 2
         run: '"$ANDROID_HOME/platform-tools/adb" logcat -d | grep -E "rolodex|python|chromium|AndroidRuntime" | tail -200'
 
+      # Temporary, for the review of this pull request.
+      - name: Print the screenshots
+        if: ${{ !cancelled() && steps.emulator.outcome == 'success' }}
+        run: |
+          .venv/bin/python - <<'PY'
+          import base64, io, os, pathlib
+          from PIL import Image
+          for path in sorted(pathlib.Path(os.environ["RUNNER_TEMP"], "screenshots").glob("*.png")):
+              image = Image.open(path).convert("RGB")
+              image.thumbnail((540, 1200))
+              output = io.BytesIO()
+              image.save(output, "JPEG", quality=70)
+              text = base64.b64encode(output.getvalue()).decode()
+              for start in range(0, len(text), 800):
+                  print("SHOT", path.stem, text[start : start + 800])
+          PY
+
       - name: Upload the screenshots
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
