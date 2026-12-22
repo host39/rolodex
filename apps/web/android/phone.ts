@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
-import { _android, expect, type Page } from "@playwright/test";
+import { _android, type AndroidDevice, expect, type Page } from "@playwright/test";
 
 const APP = "com.host39.rolodex";
 const PIN = "2580";
@@ -36,10 +36,14 @@ export function install() {
 
 export const stop = () => shell("am", "force-stop", APP);
 
+let device: AndroidDevice | undefined;
+
 /** Opens the app and returns its page. */
 export async function open(): Promise<Page> {
+  // Playwright remembers the page of an app that was stopped, and would return that one.
+  await device?.close();
   shell("am", "start", "-W", "-n", `${APP}/.MainActivity`);
-  const [device] = await _android.devices();
+  [device] = await _android.devices();
   const view = await device.webView({ pkg: APP });
   return view.page();
 }
