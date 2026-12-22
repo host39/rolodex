@@ -99,7 +99,7 @@ export async function saveFile(name: string, content: Uint8Array | string) {
 /** Gives the bars of the phone the background of the page under them. */
 export function paintBars() {
   if (!onAndroid) return;
-  const page = document.querySelector(".unlock") ?? document.body;
+  const page = document.querySelector(".unlock") ?? document.documentElement;
   const [red, green, blue] =
     getComputedStyle(page).backgroundColor.match(/\d+/g)?.map(Number) ?? [];
   const color = `#${[red, green, blue].map((part) => part.toString(16).padStart(2, "0")).join("")}`;

@@ -18,6 +18,8 @@ export const disconnect = () => adb("reverse", "--remove-all");
 
 export function shot(name: string) {
   mkdirSync(SHOTS, { recursive: true });
+  // The screen shows a page a moment after the page is ready.
+  shell("sleep", "1");
   writeFileSync(`${SHOTS}/${name}.png`, adb("exec-out", "screencap", "-p"));
 }
 
@@ -42,20 +44,18 @@ export async function open(): Promise<Page> {
   return view.page();
 }
 
-/** The middle of something on the screen that is not a part of the page. */
+/** The middle of something on the screen that is not a part of the page, once it stands still. */
 async function find(what: string, matches: (node: string) => boolean) {
-  let place: number[] = [];
+  let bounds = "";
   await expect(() => {
     const screen = adb("exec-out", "uiautomator", "dump", "/dev/tty").toString();
+    const before = bounds;
     const node = screen.match(/<node [^>]*>/g)?.find(matches);
-    expect(node, what).toBeTruthy();
-    place =
-      node
-        ?.match(/bounds="([^"]*)"/)?.[1]
-        .match(/\d+/g)
-        ?.map(Number) ?? [];
+    bounds = node?.match(/bounds="([^"]*)"/)?.[1] ?? "";
+    expect(bounds, what).toBeTruthy();
+    expect(bounds, what).toBe(before);
   }).toPass({ timeout: 60_000 });
-  const [left, top, right, bottom] = place;
+  const [left, top, right, bottom] = (bounds.match(/\d+/g) ?? []).map(Number);
   return [(left + right) / 2, (top + bottom) / 2].map((at) => String(Math.round(at)));
 }
 
