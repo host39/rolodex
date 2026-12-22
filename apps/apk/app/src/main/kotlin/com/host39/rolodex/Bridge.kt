@@ -11,7 +11,7 @@ import javax.crypto.Cipher
 import org.json.JSONObject
 
 /** Answers the page's requests, `apps/web/src/phone.ts`. An empty `error` means cancelled. */
-class Bridge(private val activity: MainActivity, private val engine: Engine) {
+class Bridge(private val activity: MainActivity) {
     private val store = VaultStore(activity)
 
     fun answer(message: String, reply: (String) -> Unit) {
@@ -25,7 +25,7 @@ class Bridge(private val activity: MainActivity, private val engine: Engine) {
             "unlock" -> unlock(request.getBoolean("screenLock"), done)
             "forget" -> {
                 store.forget()
-                engine.forget { done(JSONObject()) }
+                Engine.forget { done(JSONObject()) }
             }
             "save" ->
                 activity.saveFile(request.getString("name"), request.getString("text")) {
@@ -50,9 +50,9 @@ class Bridge(private val activity: MainActivity, private val engine: Engine) {
     private fun connect(vault: String, done: (JSONObject) -> Unit) {
         if (!activity.getSystemService(KeyguardManager::class.java).isDeviceSecure)
             return done(failure("Set a Screen Lock on This Phone First. It Protects Your Vault Key."))
-        engine.unlock(vault, first = true) { opened ->
+        Engine.unlock(vault, first = true) { opened ->
             if (opened.has("error")) return@unlock done(opened)
-            val refuse = { reason: String -> engine.forget { done(failure(reason)) } }
+            val refuse = { reason: String -> Engine.forget { done(failure(reason)) } }
             approve(R.string.protect_title, store.sealing(), screenLock = false, refuse) { cipher ->
                 store.save(cipher, vault)
                 done(opened)
@@ -70,7 +70,7 @@ class Bridge(private val activity: MainActivity, private val engine: Engine) {
             }
         val refuse = { reason: String -> done(failure(reason)) }
         approve(R.string.unlock_title, cipher, screenLock, refuse) {
-            engine.unlock(store.read(it), first = false, done)
+            Engine.unlock(store.read(it), first = false, done)
         }
     }
 

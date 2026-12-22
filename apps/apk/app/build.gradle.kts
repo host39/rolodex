@@ -38,9 +38,15 @@ android {
         warningsAsErrors = true
         abortOnError = true
         textReport = true
-        // The first three follow Dependabot, and the app does without the Kotlin extensions library.
+        // Dependabot follows versions, the app is for phones, and it does without Kotlin extensions.
         disable +=
-            setOf("OldTargetApi", "GradleDependency", "AndroidGradlePluginVersion", "UseKtx")
+            setOf(
+                "OldTargetApi",
+                "GradleDependency",
+                "AndroidGradlePluginVersion",
+                "ChromeOsAbiSupport",
+                "UseKtx",
+            )
     }
 }
 

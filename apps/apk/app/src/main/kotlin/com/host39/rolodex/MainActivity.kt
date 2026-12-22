@@ -48,17 +48,17 @@ class MainActivity : Activity() {
             WindowInsets.CONSUMED
         }
         setContentView(frame)
-        if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER))
-            return stop(R.string.old_webview)
-        val engine = Engine.of(this)
-        engine.start { origin ->
+        Engine.start(applicationContext) { origin ->
             if (isDestroyed) return@start
-            if (origin.isEmpty()) stop(R.string.port_taken) else show(origin, Bridge(this, engine))
+            if (origin.isEmpty()) stop(R.string.port_taken) else show(origin)
         }
     }
 
     @SuppressLint("SetJavaScriptEnabled")
-    private fun show(origin: String, bridge: Bridge) {
+    private fun show(origin: String) {
+        if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER))
+            return stop(R.string.old_webview)
+        val bridge = Bridge(this)
         web = WebView(this)
         web.setBackgroundColor(Color.TRANSPARENT)
         web.settings.apply {

@@ -141,6 +141,9 @@ class PhoneTests(Service):
         super().setUp()
         SHOTS.mkdir(parents=True, exist_ok=True)
         shell("settings", "put", "global", "window_animation_scale", "0")
+        # The emulator's keyboard asks for contacts when it first opens.
+        keyboard = "com.android.inputmethod.latin"
+        shell("pm", "grant", keyboard, "android.permission.READ_CONTACTS")
         shell("locksettings", "set-pin", PIN)
         self.addCleanup(shell, "locksettings", "clear", "--old", PIN)
         adb("reverse", f"tcp:{PORT}", f"tcp:{self.server.server_port}")
