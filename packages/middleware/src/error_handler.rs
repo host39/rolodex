@@ -1,7 +1,7 @@
 //! Maps errors to HTTP responses.
 //!
 //! Services fail with `DomainError`; handlers return `Result<_, HttpError>` and `?` converts.
-//! Every failure body is a [`ErrorResponse`].
+//! Every failure body is a `rolodex_contracts::ErrorResponse`.
 //!
 //! | Error | Status |
 //! | --- | --- |
@@ -9,6 +9,7 @@
 //! | `Domain` | 400 |
 //! | `Forbidden` | 403 |
 //! | `EntityNotFound` | 404 |
+//! | `Conflict` | 409 |
 //! | `BusinessRule` | 422 |
 //! | `Internal` | 500 (generic message; details only in logs) |
 
@@ -17,15 +18,17 @@ use std::error::Error as _;
 use axum::Json;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
+use rolodex_contracts::ErrorResponse;
 use rolodex_core::DomainError;
 
-use crate::error_response::ErrorResponse;
 use crate::request_id;
 
 #[derive(Debug)]
 pub enum HttpError {
     /// A domain or infrastructure failure from a service.
     Domain(DomainError),
+    /// A failure of RSAuth, answered exactly like its own routes answer it.
+    Auth(Box<rsauth::HttpError>),
     /// A transport-level rejection (for example an oversized body) with a ready-made body.
     Status {
         status: StatusCode,
@@ -51,14 +54,19 @@ impl From<DomainError> for HttpError {
 
 impl IntoResponse for HttpError {
     fn into_response(self) -> Response {
-        let (status, mut body) = match &self {
-            Self::Domain(error) => (status_code(error), format_error(error)),
-            Self::Status { status, body } => (*status, body.as_ref().clone()),
-        };
-        body.request_id = request_id::current();
-        log(&self, status, &body);
-        (status, Json(body)).into_response()
+        match self {
+            Self::Domain(error) => answer(status_code(&error), format_error(&error), Some(&error)),
+            Self::Status { status, body } => answer(status, *body, None),
+            // RSAuth logs its own failures (`rsauth.http.*`).
+            Self::Auth(error) => error.with_request_id(request_id::current()).into_response(),
+        }
     }
+}
+
+fn answer(status: StatusCode, mut body: ErrorResponse, error: Option<&DomainError>) -> Response {
+    body.request_id = request_id::current();
+    log(error, status, &body);
+    (status, Json(body)).into_response()
 }
 
 /// Fallback for unknown routes.
@@ -81,6 +89,7 @@ fn status_code(error: &DomainError) -> StatusCode {
         DomainError::Forbidden { .. } => StatusCode::FORBIDDEN,
         DomainError::EntityNotFound { .. } => StatusCode::NOT_FOUND,
         DomainError::Validation { .. } | DomainError::Domain { .. } => StatusCode::BAD_REQUEST,
+        DomainError::Conflict { .. } => StatusCode::CONFLICT,
         DomainError::BusinessRule { .. } => StatusCode::UNPROCESSABLE_ENTITY,
         DomainError::Internal { .. } => StatusCode::INTERNAL_SERVER_ERROR,
     }
@@ -105,18 +114,16 @@ fn format_error(error: &DomainError) -> ErrorResponse {
     }
 }
 
-fn log(error: &HttpError, status: StatusCode, body: &ErrorResponse) {
+fn log(error: Option<&DomainError>, status: StatusCode, body: &ErrorResponse) {
     let status_code = status.as_u16();
     let code = body.code.as_deref();
     let request_id = body.request_id.as_deref();
 
     if status.is_server_error() {
-        let (reason, source) = match error {
-            HttpError::Domain(error) => {
-                (error.to_string(), error.source().map(ToString::to_string))
-            }
-            HttpError::Status { body, .. } => (body.error.clone(), None),
-        };
+        let reason = error.map_or_else(|| body.error.clone(), ToString::to_string);
+        let source = error
+            .and_then(|error| error.source())
+            .map(ToString::to_string);
         tracing::error!(
             status = status_code,
             code,

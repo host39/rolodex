@@ -1,0 +1,22 @@
+[package]
+name = "rolodex-client"
+description = "What a device does with a server: sign in, unlock, and exchange encrypted contacts and files."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+jiff = { workspace = true }
+rolodex-contracts = { workspace = true }
+rolodex-domain = { workspace = true }
+# Only the client side of password sign-in and of encryption, without HTTP or a database.
+rsauth = { workspace = true, features = ["opaque", "vault-os"] }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+uuid = { workspace = true }
+
+[lints]
+workspace = true

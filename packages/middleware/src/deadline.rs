@@ -1,5 +1,5 @@
 //! Request deadline: a request whose handler, including reading its body, takes longer than
-//! [`REQUEST_TIMEOUT`] gets `408 Request Timeout` and its work is dropped.
+//! [`REQUEST_TIMEOUT`] ([`TRANSFER_TIMEOUT`] under `/api/v1`) gets `408 Request Timeout` and its work is dropped.
 //!
 //! The deadline ends when the response head is ready, so a streamed response body is not cut off.
 //! The server bounds the time to send headers itself (`apps/api` `helpers::serve`).
@@ -15,8 +15,20 @@ use crate::error_handler::HttpError;
 
 pub const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 
+/// The limit of a request to `/api/v1`, which only signed-in people get to: a first
+/// sync on a slow line takes a while.
+pub const TRANSFER_TIMEOUT: Duration = Duration::from_secs(10 * 60);
+
+fn limit(request: &Request) -> Duration {
+    if request.uri().path().starts_with("/api/v1/") {
+        TRANSFER_TIMEOUT
+    } else {
+        REQUEST_TIMEOUT
+    }
+}
+
 pub async fn deadline(request: Request, next: Next) -> Response {
-    match tokio::time::timeout(REQUEST_TIMEOUT, next.run(request)).await {
+    match tokio::time::timeout(limit(&request), next.run(request)).await {
         Ok(response) => response,
         Err(_) => HttpError::status(
             StatusCode::REQUEST_TIMEOUT,
@@ -36,16 +48,16 @@ mod tests {
 
     use super::*;
 
+    async fn slow() -> &'static str {
+        tokio::time::sleep(REQUEST_TIMEOUT * 2).await;
+        "late"
+    }
+
     fn app() -> Router {
         Router::new()
             .route("/fast", get(|| async { "ok" }))
-            .route(
-                "/slow",
-                get(|| async {
-                    tokio::time::sleep(REQUEST_TIMEOUT * 2).await;
-                    "late"
-                }),
-            )
+            .route("/slow", get(slow))
+            .route("/api/v1/slow", get(slow))
             .layer(axum::middleware::from_fn(deadline))
     }
 
@@ -63,7 +75,8 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn leaves_fast_requests_alone() {
+    async fn leaves_fast_requests_and_transfers_alone() {
         assert_eq!(status("/fast").await, StatusCode::OK);
+        assert_eq!(status("/api/v1/slow").await, StatusCode::OK);
     }
 }

@@ -1,0 +1,106 @@
+use rolodex_contracts::RecordState;
+use rsauth::vault::Header;
+use serde::{Deserialize, Serialize};
+use uuid::Uuid;
+
+/// The device around this crate. Failing to store something only costs a later download.
+#[expect(
+    async_fn_in_trait,
+    reason = "a browser runs all of it on one thread, so nothing has to be sent to another"
+)]
+pub trait Device {
+    /// Sends a request to the server. Any status is an answer. Only a request that got none fails.
+    async fn send(&self, request: Request) -> Result<Answer, DeviceError>;
+
+    /// What the device knows of the account, or `None` before the first [`Device::save`].
+    async fn load_meta(&self, user_id: Uuid) -> Result<Option<Meta>, DeviceError>;
+
+    /// The records that it kept, still encrypted.
+    async fn load_records(&self, user_id: Uuid) -> Result<Vec<RecordState>, DeviceError>;
+
+    /// Keeps the changed records. With `anew`, everything that was kept before goes first.
+    async fn save(
+        &self,
+        user_id: Uuid,
+        meta: &Meta,
+        records: &[RecordState],
+        anew: bool,
+    ) -> Result<(), DeviceError>;
+
+    /// A small file that was kept, still encrypted, with the id of its key.
+    async fn load_file(
+        &self,
+        user_id: Uuid,
+        id: Uuid,
+    ) -> Result<Option<(String, Vec<u8>)>, DeviceError>;
+
+    async fn save_file(
+        &self,
+        user_id: Uuid,
+        id: Uuid,
+        kid: &str,
+        content: &[u8],
+    ) -> Result<(), DeviceError>;
+
+    async fn remove_files(&self, user_id: Uuid, ids: &[Uuid]) -> Result<(), DeviceError>;
+
+    /// Deletes everything that was kept of the account.
+    async fn forget(&self, user_id: Uuid) -> Result<(), DeviceError>;
+
+    /// A small JPEG copy of a photo, or `None` for one that the device cannot show.
+    async fn shrink(&self, mime: &str, photo: &[u8]) -> Option<Vec<u8>>;
+}
+
+#[derive(Clone, Debug, thiserror::Error)]
+#[error("{0}")]
+pub struct DeviceError(pub String);
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Method {
+    Get,
+    Post,
+    Put,
+    Patch,
+}
+
+impl Method {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Get => "GET",
+            Self::Post => "POST",
+            Self::Put => "PUT",
+            Self::Patch => "PATCH",
+        }
+    }
+}
+
+pub struct Request {
+    pub method: Method,
+    /// Follows the address of the server, for example `/api/v1/records`.
+    pub path: String,
+    /// For the header `Authorization: Bearer`.
+    pub token: Option<String>,
+    /// The key that encrypted the file in the body. Without one, the body is JSON.
+    pub kid: Option<String>,
+    pub body: Vec<u8>,
+}
+
+pub struct Answer {
+    pub status: u16,
+    /// The header with the key of a file.
+    pub kid: Option<String>,
+    pub body: Vec<u8>,
+}
+
+/// What a device keeps next to the encrypted records. Nothing in it is secret.
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Meta {
+    /// How far the changes of the account were read.
+    pub cursor: Option<String>,
+    /// The highest epoch of the key vault that this device saw, so that no server can bring back
+    /// an older one.
+    pub epoch: i64,
+    /// The locked keys, to unlock without a connection.
+    pub header: Option<Header>,
+}

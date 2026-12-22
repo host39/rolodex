@@ -1,6 +1,6 @@
 [package]
 name = "rolodex-middleware"
-description = "HTTP cross-cutting concerns: bearer auth, error handler, request id, request logger."
+description = "HTTP cross-cutting concerns: CORS, auth, error handler, request id, request logger."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -9,20 +9,21 @@ license.workspace = true
 
 [dependencies]
 axum = { workspace = true }
+rolodex-contracts = { workspace = true }
 rolodex-core = { workspace = true }
+rsauth = { workspace = true, features = ["axum"] }
 serde = { workspace = true }
-serde_json = { workspace = true }
-subtle = { workspace = true }
-tokio = { workspace = true, features = ["sync"] }
-tower-http = { workspace = true, features = ["catch-panic"] }
+tokio = { workspace = true }
+tower-http = { workspace = true, features = ["catch-panic", "cors"] }
 tracing = { workspace = true }
 uuid = { workspace = true, features = ["v4"] }
 
 [dev-dependencies]
+http-body-util = { workspace = true }
+serde_json = { workspace = true }
 # `start_paused` for the deadline tests.
 tokio = { workspace = true, features = ["test-util"] }
 tower = { workspace = true, features = ["util"] }
-http-body-util = { workspace = true }
 
 [lints]
 workspace = true

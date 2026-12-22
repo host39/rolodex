@@ -1,164 +1,126 @@
-//! Helpers for colocated route tests.
+//! Helpers for tests of the whole app. Accounts live in the memory of RSAuth's test storage, or in
+//! PostgreSQL for tests that look at records.
 
-use std::collections::BTreeMap;
-use std::sync::{Arc, Mutex};
+use std::collections::HashMap;
+use std::sync::Arc;
 use std::time::Duration;
 
-use async_trait::async_trait;
 use axum::Router;
-use axum::body::{Body, Bytes};
+use axum::body::Body;
 use axum::http::{HeaderMap, Request, StatusCode};
 use http_body_util::BodyExt;
-use rolodex_core::{DomainError, DomainResult, Record, RecordRepository, RecordVersion};
-use rolodex_database::DbConfig;
-use serde_json::Value;
+use rolodex_core::{Environment, LogLevel};
+use rolodex_database::{DbConfig, DbPool, DbSsl, SqlxRecordRepository};
+use rsauth::base64url::{decode, encode};
+use rsauth::opaque::{Login, Registration};
+use rsauth::testing::Fakes;
+use rsauth::vault::{Header, Keys, OsRandom, RecoveryKey, new_id};
+use rsauth::{AuthConfig, RsAuth};
+use serde_json::{Value, json};
 use tower::ServiceExt;
 use uuid::Uuid;
 
+use crate::config::AppConfig;
+use crate::helpers::secrets::create_secrets;
 use crate::{AppDependencies, create_app};
 
-pub const TOKEN: &str = "0123456789abcdef0123456789abcdef";
+pub const SETUP_TOKEN: &str = "a-long-enough-setup-token";
+pub const PASSWORD: &str = "correct horse battery";
 
-/// Records kept in memory, with the same revision checks as the SQL ones.
-#[derive(Default)]
-pub struct MemoryRecords(Mutex<BTreeMap<Uuid, Record>>);
-
-impl MemoryRecords {
-    fn records(&self) -> std::sync::MutexGuard<'_, BTreeMap<Uuid, Record>> {
-        self.0.lock().expect("lock")
+/// Local config whose database is unreachable (port 1), so readiness reports `down`.
+pub fn config() -> AppConfig {
+    AppConfig {
+        environment: Environment::Local,
+        host: "127.0.0.1".to_owned(),
+        port: 3000,
+        log_level: LogLevel::Error,
+        auto_migrate: false,
+        cors_allowed_origins: Vec::new(),
+        web_dir: None,
+        account_storage: 64 * 1024 * 1024,
+        db: DbConfig {
+            host: "127.0.0.1".to_owned(),
+            port: 1,
+            database: "test".to_owned(),
+            username: "postgres".to_owned(),
+            password: "postgres".to_owned(),
+            ssl: DbSsl::Disabled,
+            pool_max: 1,
+            connection_timeout: Duration::from_millis(500),
+        },
     }
 }
 
-#[async_trait]
-impl RecordRepository for MemoryRecords {
-    async fn list(&self, after: Option<Uuid>) -> DomainResult<Vec<RecordVersion>> {
-        let records = self.records();
-        Ok(records
-            .iter()
-            .filter(|(id, _)| after.is_none_or(|last| **id > last))
-            .map(|(id, record)| RecordVersion {
-                id: *id,
-                revision: record.revision,
-            })
-            .collect())
-    }
-
-    async fn get(&self, id: Uuid) -> DomainResult<Option<Record>> {
-        Ok(self.records().get(&id).cloned())
-    }
-
-    async fn insert(&self, id: Uuid, ciphertext: &[u8]) -> DomainResult<Option<i64>> {
-        let mut records = self.records();
-        if records.contains_key(&id) {
-            return Ok(None);
-        }
-        let record = Record {
-            revision: 1,
-            ciphertext: ciphertext.to_vec(),
-        };
-        records.insert(id, record);
-        Ok(Some(1))
-    }
-
-    async fn replace(
-        &self,
-        id: Uuid,
-        revision: i64,
-        ciphertext: &[u8],
-    ) -> DomainResult<Option<i64>> {
-        let mut records = self.records();
-        let Some(record) = records
-            .get_mut(&id)
-            .filter(|record| record.revision == revision)
-        else {
-            return Ok(None);
-        };
-        record.revision += 1;
-        record.ciphertext = ciphertext.to_vec();
-        Ok(Some(record.revision))
-    }
-
-    async fn delete(&self, id: Uuid, revision: i64) -> DomainResult<bool> {
-        let mut records = self.records();
-        let current = records
-            .get(&id)
-            .is_some_and(|record| record.revision == revision);
-        if current {
-            records.remove(&id);
-        }
-        Ok(current)
-    }
+/// The app without a database.
+pub async fn app() -> Router {
+    app_with(config()).await
 }
 
-/// Storage that always fails.
-pub struct FailingRecords;
-
-fn failed() -> DomainError {
-    DomainError::internal("database.records.test.failed", "secret detail")
+pub async fn app_with(config: AppConfig) -> Router {
+    let settings = AuthConfig::builder()
+        .setup_token(SETUP_TOKEN)
+        .opaque_setup(Fakes::SETUP)
+        .vault(true)
+        .build()
+        .expect("valid auth config");
+    let auth = RsAuth::builder()
+        .ports(Fakes::new().ports())
+        .config(settings)
+        .build()
+        .await
+        .expect("built");
+    let db = rolodex_database::create_pool(&config.db);
+    create(config, db, auth)
 }
 
-#[async_trait]
-impl RecordRepository for FailingRecords {
-    async fn list(&self, _: Option<Uuid>) -> DomainResult<Vec<RecordVersion>> {
-        Err(failed())
-    }
-
-    async fn get(&self, _: Uuid) -> DomainResult<Option<Record>> {
-        Err(failed())
-    }
-
-    async fn insert(&self, _: Uuid, _: &[u8]) -> DomainResult<Option<i64>> {
-        Err(failed())
-    }
-
-    async fn replace(&self, _: Uuid, _: i64, _: &[u8]) -> DomainResult<Option<i64>> {
-        Err(failed())
-    }
-
-    async fn delete(&self, _: Uuid, _: i64) -> DomainResult<bool> {
-        Err(failed())
-    }
+/// The app on a migrated database, with open registration.
+pub async fn app_on(db: DbPool) -> Router {
+    app_on_with(db, config()).await
 }
 
-pub fn app_with(db: &DbConfig, records: Arc<dyn RecordRepository>) -> Router {
+pub async fn app_on_with(db: DbPool, config: AppConfig) -> Router {
+    let mut variables: HashMap<String, String> = create_secrets()
+        .expect("random bytes")
+        .lines()
+        .filter_map(|line| line.split_once('='))
+        .map(|(name, value)| (name.to_owned(), value.to_owned()))
+        .collect();
+    variables.insert("AUTH_SETUP_TOKEN".to_owned(), SETUP_TOKEN.to_owned());
+    variables.insert("AUTH_REGISTRATION".to_owned(), "open".to_owned());
+    variables.insert("AUTH_VAULT".to_owned(), "true".to_owned());
+    let settings = AuthConfig::parse(&variables).expect("valid auth config");
+    let auth = RsAuth::builder()
+        .pool(db.clone())
+        .config(settings)
+        .build()
+        .await
+        .expect("built");
+    create(config, db, auth)
+}
+
+fn create(config: AppConfig, db: DbPool, auth: RsAuth) -> Router {
     create_app(AppDependencies {
-        token: TOKEN.to_owned(),
-        db: rolodex_database::create_pool(db).expect("valid URL"),
-        records,
+        config,
+        db: db.clone(),
+        auth,
+        records: Arc::new(SqlxRecordRepository::new(db)),
     })
-}
-
-/// An app whose database is unreachable (port 1), so readiness reports it down.
-pub fn app_over(records: Arc<dyn RecordRepository>) -> Router {
-    let db = DbConfig {
-        url: "postgres://postgres@127.0.0.1:1/test".to_owned(),
-        pool_max: 1,
-        connection_timeout: Duration::from_millis(500),
-    };
-    app_with(&db, records)
-}
-
-pub fn app() -> Router {
-    app_over(Arc::new(MemoryRecords::default()))
+    .expect("the vault is on")
 }
 
 pub struct TestResponse {
     pub status: StatusCode,
     pub headers: HeaderMap,
-    pub body: Bytes,
-}
-
-impl TestResponse {
-    pub fn json(&self) -> Value {
-        serde_json::from_slice(&self.body).expect("JSON body")
-    }
+    pub text: String,
+    /// Null when the answer is not JSON.
+    pub body: Value,
 }
 
 pub async fn send(app: Router, request: Request<Body>) -> TestResponse {
     let response = app.oneshot(request).await.expect("infallible router");
     let status = response.status();
     let headers = response.headers().clone();
-    let body = response
+    let bytes = response
         .into_body()
         .collect()
         .await
@@ -167,7 +129,8 @@ pub async fn send(app: Router, request: Request<Body>) -> TestResponse {
     TestResponse {
         status,
         headers,
-        body,
+        text: String::from_utf8_lossy(&bytes).into_owned(),
+        body: serde_json::from_slice(&bytes).unwrap_or(Value::Null),
     }
 }
 
@@ -177,4 +140,168 @@ pub async fn get(app: Router, uri: &str) -> TestResponse {
         .body(Body::empty())
         .expect("request");
     send(app, request).await
+}
+
+/// One signed-in device.
+#[derive(Clone)]
+pub struct Device {
+    app: Router,
+    token: String,
+}
+
+impl Device {
+    /// Creates an account with the client side of OPAQUE, as the phone does.
+    pub async fn sign_up(app: &Router, username: &str) -> Self {
+        let (registration, request) = Registration::start(PASSWORD).expect("starts");
+        let started = Self::post(
+            app,
+            "/api/auth/opaque/register/start",
+            &json!({ "username": username, "registrationRequest": encode(&request) }),
+        )
+        .await;
+        let answer = started["registrationResponse"]
+            .as_str()
+            .and_then(decode)
+            .expect("registration response");
+        let registered = registration.finish(PASSWORD, &answer).expect("finishes");
+        let finished = Self::post(
+            app,
+            "/api/auth/opaque/register/finish",
+            &json!({
+                "registration": started["registration"],
+                "displayName": username,
+                "setupToken": SETUP_TOKEN,
+                "registrationRecord": encode(&registered.upload),
+            }),
+        )
+        .await;
+        Self {
+            app: app.clone(),
+            token: finished["token"].as_str().expect("token").to_owned(),
+        }
+    }
+
+    /// Another device of an existing account.
+    pub async fn sign_in(app: &Router, username: &str) -> Self {
+        let (login, request) = Login::start(PASSWORD).expect("starts");
+        let started = Self::post(
+            app,
+            "/api/auth/opaque/login/start",
+            &json!({ "username": username, "credentialRequest": encode(&request) }),
+        )
+        .await;
+        let answer = started["credentialResponse"]
+            .as_str()
+            .and_then(decode)
+            .expect("credential response");
+        let finished = login.finish(PASSWORD, &answer).expect("finishes");
+        let session = Self::post(
+            app,
+            "/api/auth/opaque/login/finish",
+            &json!({
+                "login": started["login"],
+                "credentialFinalization": encode(&finished.finalization),
+            }),
+        )
+        .await;
+        Self {
+            app: app.clone(),
+            token: session["token"].as_str().expect("token").to_owned(),
+        }
+    }
+
+    async fn post(app: &Router, uri: &str, body: &Value) -> Value {
+        let request = Request::post(uri)
+            .header("content-type", "application/json")
+            .body(Body::from(body.to_string()))
+            .expect("request");
+        let mut response = send(app.clone(), request).await;
+        assert!(response.status.is_success(), "{uri}: {}", response.text);
+        response.body["data"].take()
+    }
+
+    pub async fn call(&self, method: &str, uri: &str, body: Option<&Value>) -> TestResponse {
+        let request = Request::builder()
+            .method(method)
+            .uri(uri)
+            .header("authorization", format!("Bearer {}", self.token))
+            .header("content-type", "application/json")
+            .body(body.map_or_else(Body::empty, |body| Body::from(body.to_string())))
+            .expect("request");
+        send(self.app.clone(), request).await
+    }
+
+    /// Makes the key of the account as an app does.
+    pub async fn encrypt(&self) -> Keys {
+        self.encrypt_with(&RecoveryKey::generate(&mut OsRandom))
+            .await
+    }
+
+    pub async fn encrypt_with(&self, recovery_key: &RecoveryKey) -> Keys {
+        let keys = Keys::generate(&mut OsRandom);
+        let slot = keys
+            .recovery(
+                &mut OsRandom,
+                &new_id(&mut OsRandom),
+                "Recovery Key",
+                recovery_key,
+            )
+            .expect("wrapped");
+        let vault = keys.create(vec![slot], 1).expect("sealed");
+        let vault = serde_json::to_value(vault).expect("json");
+        let created = self.call("POST", "/api/auth/vault", Some(&vault)).await;
+        assert!(created.status.is_success(), "{}", created.text);
+        keys
+    }
+
+    /// Replaces the key of the account.
+    pub async fn rotate(&self, old: &Keys) -> Keys {
+        let mut vault = self.get("/api/auth/vault").await.body;
+        let header: Header = serde_json::from_value(vault["data"].take()).expect("a vault");
+        let keys = Keys::generate(&mut OsRandom);
+        let recovery_key = RecoveryKey::generate(&mut OsRandom);
+        let slot = keys
+            .recovery(
+                &mut OsRandom,
+                &new_id(&mut OsRandom),
+                "Recovery Key",
+                &recovery_key,
+            )
+            .expect("wrapped");
+        let (rotation, _) = keys
+            .rotate(&mut OsRandom, old, &header, vec![slot], None)
+            .expect("sealed");
+        let rotation = serde_json::to_value(rotation).expect("json");
+        let rotated = self
+            .call("POST", "/api/auth/vault/rotate", Some(&rotation))
+            .await;
+        assert!(rotated.status.is_success(), "{}", rotated.text);
+        keys
+    }
+
+    pub async fn get(&self, uri: &str) -> TestResponse {
+        self.call("GET", uri, None).await
+    }
+
+    pub async fn write(&self, writes: &[Value]) -> TestResponse {
+        let body = json!({ "writes": writes });
+        self.call("POST", "/api/v1/records", Some(&body)).await
+    }
+
+    pub async fn upload(&self, id: Uuid, keys: &Keys, content: Vec<u8>) -> TestResponse {
+        let request = Request::put(format!("/api/v1/files/{id}"))
+            .header("authorization", format!("Bearer {}", self.token))
+            .header("x-key-id", keys.kid().to_string())
+            .body(Body::from(content))
+            .expect("request");
+        send(self.app.clone(), request).await
+    }
+}
+
+/// A file as a device sends it.
+pub fn seal_file(keys: &Keys, id: Uuid, content: &[u8]) -> Vec<u8> {
+    let mut sealer = keys.file_sealer(&mut OsRandom, "rolodex/file/v1", &id.to_string());
+    let mut sealed = sealer.header().to_vec();
+    sealed.extend(sealer.seal(content, true).expect("one chunk"));
+    sealed
 }

@@ -1,9 +1,11 @@
-//! HTTP server, one-shot migration command, and the container's health probe.
+//! The server and its commands: `server`, `server migrate`, `server secrets` and `server probe`.
 
+use std::io::Write;
 use std::process::ExitCode;
 
 use rolodex_api::helpers::bootstrap::ApiContext;
 use rolodex_api::helpers::probe;
+use rolodex_api::helpers::secrets::create_secrets;
 use rolodex_api::helpers::serve::{Limits, serve as serve_app};
 use rolodex_core::BoxError;
 use rolodex_database::operations::migrate;
@@ -15,8 +17,12 @@ async fn main() -> Result<ExitCode, BoxError> {
     match (args.next(), args.next()) {
         (None, None) => Ok(run().await),
         (Some(command), None) if command == "migrate" => Ok(migrate::execute().await),
+        (Some(command), None) if command == "secrets" => {
+            std::io::stdout().write_all(create_secrets()?.as_bytes())?;
+            Ok(ExitCode::SUCCESS)
+        }
         (Some(command), None) if command == "probe" => Ok(probe::run().await),
-        _ => Err("usage: server [migrate | probe]".into()),
+        _ => Err("usage: server [migrate | secrets | probe]".into()),
     }
 }
 
@@ -45,10 +51,14 @@ async fn run() -> ExitCode {
 }
 
 async fn serve(context: ApiContext) -> Result<(), BoxError> {
-    let ApiContext { config, app, db } = context;
-    let listener = TcpListener::bind(config.bind.as_str()).await?;
+    context.purge_hourly();
+    let ApiContext {
+        config, app, db, ..
+    } = context;
+    let listener = TcpListener::bind((config.host.as_str(), config.port)).await?;
     tracing::info!(
-        bind = config.bind,
+        host = config.host,
+        port = config.port,
         environment = %config.environment,
         "api.server.listening"
     );
@@ -60,7 +70,7 @@ async fn serve(context: ApiContext) -> Result<(), BoxError> {
     Ok(())
 }
 
-/// Resolves on Ctrl+C or SIGTERM so open requests get time to finish.
+/// Resolves on Ctrl+C or SIGTERM so in-flight requests can finish.
 async fn shutdown() {
     let interrupt = async {
         let _ = tokio::signal::ctrl_c().await;

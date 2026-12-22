@@ -151,6 +151,9 @@ pub(crate) fn read_csv(text: &str) -> Outcome<Vec<Contact>> {
         .collect()
 }
 
+/// The version and the fields of a card that did not end yet.
+type OpenCard<'a> = (Option<&'a str>, Vec<(Field, String)>);
+
 pub(crate) fn read_vcards(text: &str) -> Outcome<Vec<Contact>> {
     // A line that starts with a space goes on with the one before.
     let unfolded = text
@@ -158,7 +161,7 @@ pub(crate) fn read_vcards(text: &str) -> Outcome<Vec<Contact>> {
         .replace("\n ", "")
         .replace("\n\t", "");
     let mut contacts = Vec::new();
-    let mut card: Option<(Option<&str>, Vec<(Field, String)>)> = None;
+    let mut card: Option<OpenCard> = None;
     for line in unfolded.lines().filter(|line| !line.is_empty()) {
         if line.eq_ignore_ascii_case("BEGIN:VCARD") {
             require(card.is_none(), "This vCard File Is Damaged")?;
