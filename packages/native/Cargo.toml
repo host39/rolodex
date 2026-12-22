@@ -23,7 +23,7 @@ license = "PolyForm-Noncommercial-1.0.0"
 [workspace.dependencies]
 rolodex-native = { path = "." }
 
-base64 = "0.22.1"
+base64 = "0.23.1"
 reqwest = { version = "0.13.5", default-features = false, features = ["http2", "rustls"] }
 # The provider behind reqwest, with the hybrid post-quantum key exchange X25519MLKEM768 first.
 rustls = { version = "0.23.46", default-features = false, features = [
