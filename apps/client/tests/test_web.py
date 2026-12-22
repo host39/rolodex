@@ -60,6 +60,16 @@ class WebTests(Service):
         self.request("DELETE", "/api/session")
         self.request("GET", "/api/contacts", expected=401)
 
+    def test_an_ended_session_locks(self):
+        self.unlock()
+        with (
+            patch("rolodex.web.now", return_value=self.web.expires),
+            patch.object(self.web, "lock", wraps=self.web.lock) as lock,
+        ):
+            self.request("GET", "/api/contacts", expected=401)
+            lock.assert_called_once()
+        self.request("GET", "/api/contacts", expected=401)
+
     def test_contact_workflow(self):
         self.unlock()
         data = {"name": "Sam", "met": "West Library", "notes": "Private"}
@@ -203,6 +213,42 @@ class WebTests(Service):
         self.request("GET", path, expected=404)
         overview = self.read("/api/overview")
         self.assertEqual(overview["links"][ben.id][0]["name"], "Unavailable Contact")
+
+    def test_export_and_merge_after_a_deletion(self):
+        self.unlock()
+        ana = self.client.create({"name": "Ana"})
+        cy = self.client.create({"name": "Cy", "archived": True})
+        links = [{"type": "Friend", "id": ana.id}, {"type": "Friend", "id": cy.id}]
+        ben = self.client.create({"name": "Ben", "relationships": links})
+        dana = self.client.create({"name": "Dana"})
+        self.client.update(ana.id, 1, {"archived": True})
+        self.client.delete(ana.id, 2)
+
+        def export(**choice):
+            body = choice | {"confirmed": True}
+            _, payload = self.request("POST", "/api/export", body)
+            contacts = json.loads(payload)["contacts"]
+            return {item["name"]: item["relationships"] for item in contacts}
+
+        everyone = {"Ben": [links[1]], "Cy": [], "Dana": []}
+        self.assertEqual(export(), everyone)
+        self.assertEqual(export(archived=True), {"Cy": []})
+        self.assertEqual(
+            export(archived=False),
+            {"Ben": [{"type": "Friend", "name": "Cy"}], "Dana": []},
+        )
+        merge = {"primary": dana.id, "secondary": ben.id, "confirmed": True}
+        revisions = {"primaryRevision": 1, "secondaryRevision": 1}
+        self.request("POST", "/api/duplicates/merge", merge | revisions)
+        self.assertEqual(self.client.get(dana.id).data["relationships"], [links[1]])
+
+    def test_export_a_large_selection(self):
+        self.unlock()
+        ids = [self.client.create({"name": f"Person {n}"}).id for n in range(60)]
+        body = {"ids": ids, "confirmed": True}
+        _, payload = self.request("POST", "/api/export", body)
+        self.assertEqual(len(json.loads(payload)["contacts"]), 60)
+        self.request("POST", "/api/export", body | {"ids": None}, expected=400)
 
     def test_review_unverified_proposal(self):
         self.unlock()

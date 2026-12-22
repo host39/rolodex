@@ -1,3 +1,4 @@
+import type { Media } from "@web/types";
 import { useEffect, useRef } from "react";
 
 /** The Android app around this page answers here. Nothing else has it. */
@@ -27,7 +28,8 @@ interface Requests {
   connect: [{ vault: PhoneVault }, { code: string }];
   unlock: [{ screenLock: boolean }, { code: string }];
   forget: [Record<never, never>, object];
-  save: [{ name: string; text: string }, object];
+  /** `data` is base64. */
+  save: [Media, object];
   bars: [{ color: string; dark: boolean }, object];
 }
 

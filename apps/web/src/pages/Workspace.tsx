@@ -189,7 +189,10 @@ export function Workspace({
       action: "Remove",
       run: async () => {
         const owner = link.owner === record?.id ? record : people.get(link.owner);
-        if (!owner) return;
+        if (owner?.revision !== link.revision) {
+          vault.refresh();
+          throw Error("This Contact Just Changed. Cancel and Try Again");
+        }
         const links = (owner.data.relationships ?? []).filter((_, index) => index !== link.index);
         const changes = { relationships: links.length ? links : null };
         if (owner === record) await saveOpen(changes);
@@ -198,12 +201,10 @@ export function Workspace({
     });
 
   /** Stops at the first failure, and leaves the rest selected. */
-  async function each(change: (contact: Contact) => Changes) {
-    for (const contact of chosen) {
-      await vault.update(contact, change(contact));
-      select((ids) => ids.filter((id) => id !== contact.id));
-    }
-  }
+  const each = (change: (contact: Contact) => Changes) =>
+    vault.updateEach(chosen, change, ({ id }) =>
+      select((ids) => ids.filter((selectedId) => selectedId !== id))
+    );
   const mergeSelected = () => {
     const [left, right] = selected;
     setPair({ left, right, reasons: ["You Chose These Two"] });

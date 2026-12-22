@@ -81,7 +81,7 @@ def parse_url(url):
         raise RolodexError("Invalid URL") from None
 
 
-def check_media(item, photo):
+def check_media(item):
     require(isinstance(item, dict) and item.keys() == {"name", "mime", "data"})
     name, mime, encoded = item["name"], item["mime"], item["data"]
     check_text(name, 255)
@@ -90,13 +90,16 @@ def check_media(item, photo):
     require(re.fullmatch(r"[\w.+-]+/[\w.+-]+", mime, re.ASCII))
     require(isinstance(encoded, str) and 0 < len(encoded) <= MAX_JSON)
     try:
-        payload = base64.b64decode(encoded, validate=True)
+        base64.b64decode(encoded, validate=True)
     except ValueError:
         raise RolodexError("Invalid base64") from None
-    if photo:
-        require(mime in PHOTO_TYPES, "Unsupported photo type")
+
+
+def check_photos(photos):
+    """Decode photos before their first save. Devices differ in what they decode, so a read never does."""
+    for photo in photos:
         try:
-            images.check(payload, mime)
+            images.check(base64.b64decode(photo["data"]), photo["mime"])
         except images.InvalidPhoto:
             raise RolodexError("Invalid photo") from None
 
@@ -125,7 +128,11 @@ def check_list(key, items):
             else:
                 check_text(item["name"])
         elif key in ("photos", "attachments"):
-            check_media(item, key == "photos")
+            check_media(item)
+            require(
+                key == "attachments" or item["mime"] in PHOTO_TYPES,
+                "Unsupported photo type",
+            )
         elif key == "profiles":
             require(parse_url(item).scheme == "https", "Profiles require HTTPS")
         elif key == "numbers":

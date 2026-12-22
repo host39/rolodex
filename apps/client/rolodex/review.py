@@ -93,9 +93,12 @@ def merge(client, primary, secondary, *, confirmed=False):
     """
     require(confirmed is True, "Confirm the merge")
     changes = merge_plan(primary, secondary)["changes"]
-    links = changes.get("relationships", primary.data.get("relationships", []))
-    kept = [link for link in links if link.get("id") != secondary.id]
-    if kept != primary.data.get("relationships", []):
+    saved = primary.data.get("relationships", [])
+    links = changes.get("relationships", saved)
+    # The vault refuses new links to deleted contacts.
+    gone = {link["id"] for link in client.resolve(links) if link.get("missing")}
+    kept = [link for link in links if link.get("id") not in gone | {secondary.id}]
+    if kept != saved:
         changes["relationships"] = kept or None
     else:
         changes.pop("relationships", None)

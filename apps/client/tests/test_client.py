@@ -239,7 +239,7 @@ class ClientTests(Service):
             {"feed": []},
             {"relationships": [{"type": "friend", "id": "../unsafe"}]},
             {"relationships": [{"type": "friend", "name": "Bob", "id": str(uuid4())}]},
-            {"photos": [{"mime": "image/png", "name": "x.png", "data": "YWJj"}]},
+            {"photos": [{"mime": "image/gif", "name": "x.gif", "data": "YWJj"}]},
             {"attachments": [{"mime": "text/plain", "name": "../x", "data": "YWJj"}]},
             {"attachments": [{"mime": "text/plain", "name": "x", "data": "invalid%"}]},
             {
@@ -347,6 +347,56 @@ class SearchTests(Service):
             self.assertEqual(next(records), record)
             with self.assertRaises(RolodexError):
                 next(records)
+
+    def test_deletion_during_a_full_read(self):
+        kept = self.client.create({"name": "Ana"})
+        gone = str(uuid4())
+        with patch.object(
+            self.client, "_versions", return_value=[(gone, 1), (kept.id, 1)]
+        ):
+            self.assertEqual(list(self.client.records()), [kept])
+
+
+def picture(form, mime, **options):
+    photo = io.BytesIO()
+    Image.new("RGB", (64, 32), "red").save(photo, format=form, **options)
+    data = base64.b64encode(photo.getvalue()).decode()
+    return {"name": "photo", "mime": mime, "data": data}
+
+
+class PhotoTests(Service):
+    def test_damaged_metadata_and_depth_maps(self):
+        second = [Image.new("RGB", (64, 32))]
+        for photo in (
+            picture("PNG", "image/png", exif=b"garbage!!"),
+            picture("WEBP", "image/webp", exif=b"Exif\0\0garbage!!"),
+            picture("MPO", "image/jpeg", save_all=True, append_images=second),
+        ):
+            with self.subTest(mime=photo["mime"]):
+                record = self.client.create({"name": "Ana", "photos": [photo]})
+                other = Client(self.url, self.server.token, self.key)
+                self.assertEqual(other.get(record.id), record)
+                self.assertTrue(other.thumbnail(record.id))
+
+    def test_new_photos_must_decode(self):
+        broken = {"name": "x.png", "mime": "image/png", "data": "YWJj"}
+        record = self.client.create({"name": "Ana"})
+        for save in (
+            lambda: self.client.create({"name": "Bo", "photos": [broken]}),
+            lambda: self.client.update(record.id, 1, {"photos": [broken]}),
+        ):
+            with self.assertRaisesRegex(RolodexError, "Invalid photo"):
+                save()
+
+    def test_a_photo_only_another_device_decodes(self):
+        broken = {"name": "x.png", "mime": "image/png", "data": "YWJj"}
+        with patch("rolodex.model.images.check"):
+            record = self.client.create({"name": "Ana", "photos": [broken]})
+        other = Client(self.url, self.server.token, self.key)
+        self.assertEqual([item.id for item in other.search()], [record.id])
+        self.assertIsNone(other.thumbnail(record.id))
+        saved = other.update(record.id, 1, {"notes": "Hi"})
+        self.assertEqual(saved.data["photos"], [broken])
 
 
 class SummaryTests(Service):

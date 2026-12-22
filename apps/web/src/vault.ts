@@ -66,6 +66,12 @@ export interface Vault extends Overview {
   refresh: () => void;
   create: (data: Changes) => Promise<Contact>;
   update: (contact: Contact, changes: Changes) => Promise<Contact>;
+  /** Changes contacts one by one, stops at the first failure and reads the vault once after. */
+  updateEach: (
+    group: Contact[],
+    change: (contact: Contact) => Changes,
+    saved: (contact: Contact) => void
+  ) => Promise<void>;
 }
 
 export function useVault(filters: Filters): Vault {
@@ -143,6 +149,16 @@ export function useVault(filters: Filters): Vault {
       keep(updated);
       refresh();
       return updated;
+    },
+    async updateEach(group, change, saved) {
+      try {
+        for (const contact of group) {
+          keep(await contacts.update(contact, change(contact)));
+          saved(contact);
+        }
+      } finally {
+        refresh();
+      }
     },
   };
 }

@@ -1,6 +1,7 @@
 """Photo checks and thumbnails. The Android app replaces this module with the platform's decoder."""
 
 import io
+import struct
 
 from PIL import Image, ImageOps
 
@@ -17,9 +18,9 @@ def check(payload: bytes, mime: str):
     """Decode the whole photo, so a damaged or oversized one is never saved."""
     try:
         with Image.open(io.BytesIO(payload), formats=[FORMATS[mime]]) as image:
-            if image.width * image.height > MAX_PIXELS or getattr(
-                image, "is_animated", False
-            ):
+            # Phones put a second picture, such as a depth map, behind the first one of a JPEG.
+            animated = mime != "image/jpeg" and getattr(image, "is_animated", False)
+            if image.width * image.height > MAX_PIXELS or animated:
                 raise InvalidPhoto
             image.load()
     except (
@@ -33,14 +34,31 @@ def check(payload: bytes, mime: str):
         raise InvalidPhoto from None
 
 
+def upright(image: Image.Image) -> Image.Image:
+    """Turn a photo as its metadata says. One with damaged metadata stays as it is."""
+    try:
+        return ImageOps.exif_transpose(image)
+    except (SyntaxError, ValueError, KeyError, TypeError, OSError, struct.error):
+        return image
+
+
 def thumbnail(payload: bytes, mime: str) -> bytes:
     """A small upright JPEG without the original metadata."""
-    with Image.open(io.BytesIO(payload), formats=[FORMATS[mime]]) as image:
-        image.draft("RGB", (THUMBNAIL * 2, THUMBNAIL * 2))
-        upright = ImageOps.exif_transpose(image).convert("RGBA")
-    upright.thumbnail((THUMBNAIL, THUMBNAIL))
-    flat = Image.new("RGB", upright.size, "white")
-    flat.paste(upright, mask=upright)
+    try:
+        with Image.open(io.BytesIO(payload), formats=[FORMATS[mime]]) as image:
+            image.draft("RGB", (THUMBNAIL * 2, THUMBNAIL * 2))
+            small = upright(image).convert("RGBA")
+    except (
+        ValueError,
+        OSError,
+        SyntaxError,
+        Image.DecompressionBombError,
+        OverflowError,
+    ):
+        raise InvalidPhoto from None
+    small.thumbnail((THUMBNAIL, THUMBNAIL))
+    flat = Image.new("RGB", small.size, "white")
+    flat.paste(small, mask=small)
     output = io.BytesIO()
     flat.save(output, format="JPEG", quality=85)
     return output.getvalue()

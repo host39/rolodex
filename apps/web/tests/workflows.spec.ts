@@ -22,7 +22,7 @@ async function unlock(page: Page) {
     revision: 1,
     data: structuredClone(data),
   }));
-  const service = { records, conflict: false, searches: [] as URLSearchParams[] };
+  const service = { records, conflict: false, overviews: 0, searches: [] as URLSearchParams[] };
   let unlocked = false;
 
   const linksOf = (person: Contact): Link[] =>
@@ -30,7 +30,15 @@ async function unlock(page: Page) {
       const name = "name" in link ? link.name : records.find(({ id }) => id === link.id)?.data.name;
       const id = "id" in link ? { id: link.id } : {};
       const label = `${link.type} of ${name}`;
-      return { type: link.type, name: name ?? "", label, owner: person.id, index, ...id };
+      return {
+        type: link.type,
+        name: name ?? "",
+        label,
+        owner: person.id,
+        revision: person.revision,
+        index,
+        ...id,
+      };
     });
   const facet = (values: string[]) =>
     [...new Set(values)].map((value) => ({
@@ -51,6 +59,7 @@ async function unlock(page: Page) {
     );
   };
   const overview = () => {
+    service.overviews++;
     const active = records.filter(({ data }) => !data.archived);
     return {
       records: active,
@@ -212,8 +221,10 @@ test("labels a selection and merges only after a choice", async ({ page }) => {
   await press(bar, "Add Label");
   const label = dialog(page, "Label 2 Contacts");
   await press(label, "School");
+  const before = service.overviews;
   await press(label, "Add Label");
   await expect(bar).toHaveCount(0);
+  await expect.poll(() => service.overviews).toBe(before + 1);
   expect(service.records[1].data.tags).toEqual(["Work", "School"]);
   expect(service.records[2].data.tags).toEqual(["School"]);
 
@@ -311,4 +322,42 @@ test("a suggestion is compared first and saved only when used", async ({ page })
   await press(review, "Use");
   await expect(review.getByRole("status")).toHaveText("Saved to Charlie Lake");
   expect(saved).toEqual([{ text: proposal, confirmed: true }]);
+});
+
+test("a relationship is removed only from the revision on screen", async ({ page }) => {
+  const service = await unlock(page);
+  const [lake] = service.records;
+  lake.data.relationships = [
+    { type: "Friend", name: "Ada" },
+    { type: "Friend", name: "Bea" },
+  ];
+  await page.reload();
+  await expect(page.getByRole("button", { name: "Open Charlie Lake" })).toBeVisible();
+
+  // Another device removes Ada, so Bea moves to the first place before the list is read again.
+  lake.data.relationships = [{ type: "Friend", name: "Bea" }];
+  lake.revision++;
+  await press(page, "Open Charlie Lake");
+  const drawer = dialog(page, "Charlie Lake");
+  await drawer.getByRole("button", { name: /^Relationships/ }).click();
+  await press(drawer, "Remove Ada");
+  const question = dialog(page, "Remove This Relationship?");
+  await press(question, "Remove");
+  await expect(question.getByRole("alert")).toBeVisible();
+  expect(lake.data.relationships).toHaveLength(1);
+
+  await press(question, "Cancel");
+  await expect(drawer.getByRole("button", { name: "Remove Ada" })).toHaveCount(0);
+  await press(drawer, "Remove Bea");
+  await press(question, "Remove");
+  await expect(drawer.getByText("0 People")).toBeVisible();
+  expect(lake.data.relationships).toBeUndefined();
+});
+
+test("locking hides the contacts when the service does not answer", async ({ page }) => {
+  await unlock(page);
+  await page.route("**/api/session", (route) => route.abort());
+  await menu(page, "Lock Rolodex");
+  await expect(page.getByLabel("Unlock Code")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Open Charlie Lake" })).toHaveCount(0);
 });

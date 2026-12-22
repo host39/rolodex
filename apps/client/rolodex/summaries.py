@@ -11,7 +11,7 @@ import os
 from dataclasses import dataclass
 from pathlib import Path
 
-from .images import thumbnail
+from .images import InvalidPhoto, thumbnail
 from .model import Record
 from .sealing import Sealer, Tampered
 
@@ -35,8 +35,12 @@ def summarize(record: Record) -> Summary:
     small = ""
     if photos := record.data.get("photos"):
         first = photos[0]
-        payload = thumbnail(base64.b64decode(first["data"]), first["mime"])
-        small = base64.b64encode(payload).decode("ascii")
+        try:
+            payload = thumbnail(base64.b64decode(first["data"]), first["mime"])
+            small = base64.b64encode(payload).decode("ascii")
+        except InvalidPhoto:
+            # Another device saved a photo that this one cannot show. The contact still can.
+            pass
     return Summary(Record(record.id, record.revision, data), small)
 
 

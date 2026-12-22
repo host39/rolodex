@@ -144,6 +144,15 @@ class PhoneTests(unittest.TestCase):
         self.assertEqual(self.server.writes, 5)
         self.assertEqual(self.server.cards, {"/owner/book/unrelated.vcf": b"Existing"})
 
+    def test_unreadable_photo_is_left_out(self):
+        broken = {"name": "x.png", "mime": "image/png", "data": "YWJj"}
+        self.person["photos"] = [broken]
+        self.publish()
+        card = next(
+            card for path, card in self.server.cards.items() if "unrelated" not in path
+        )
+        self.assertNotIn(b"PHOTO", card)
+
     def test_deleted_contact_leaves_the_phone(self):
         self.publish()
         others = [Record("11111111-1111-4111-8111-111111111111", 1, {"name": "Kim"})]

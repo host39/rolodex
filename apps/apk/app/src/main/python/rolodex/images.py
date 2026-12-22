@@ -1,6 +1,7 @@
 """Photo checks and thumbnails from the platform's decoder, `Photos.kt`."""
 
 from com.host39.rolodex import Photos
+from java.io import IOException
 
 
 class InvalidPhoto(Exception):
@@ -15,4 +16,7 @@ def check(payload: bytes, mime: str):
 
 def thumbnail(payload: bytes, mime: str) -> bytes:
     """A small upright JPEG without the original metadata."""
-    return bytes(Photos.thumbnail(payload))
+    try:
+        return bytes(Photos.thumbnail(payload))
+    except IOException:
+        raise InvalidPhoto from None

@@ -29,7 +29,7 @@ class MainActivity : Activity() {
     private lateinit var frame: FrameLayout
     private lateinit var web: WebView
     private var chosen: ValueCallback<Array<Uri>>? = null
-    private var saving: Pair<String, (Boolean) -> Unit>? = null
+    private var saving: Pair<ByteArray, (Boolean) -> Unit>? = null
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
@@ -106,12 +106,12 @@ class MainActivity : Activity() {
     }
 
     /** Asks where to put the file. Answers false when it was not written. */
-    fun saveFile(name: String, text: String, done: (Boolean) -> Unit) {
-        saving = text to done
+    fun saveFile(name: String, mime: String, content: ByteArray, done: (Boolean) -> Unit) {
+        saving = content to done
         val intent =
             Intent(Intent.ACTION_CREATE_DOCUMENT)
                 .addCategory(Intent.CATEGORY_OPENABLE)
-                .setType("application/json")
+                .setType(mime)
                 .putExtra(Intent.EXTRA_TITLE, name)
         startActivityForResult(intent, SAVE)
     }
@@ -127,16 +127,16 @@ class MainActivity : Activity() {
             chosen = null
         }
         if (request == SAVE) {
-            val (text, done) = saving ?: return
+            val (content, done) = saving ?: return
             saving = null
             // Closing the picker is a choice, not a failure.
-            done(data?.data?.let { write(it, text) } ?: true)
+            done(data?.data?.let { write(it, content) } ?: true)
         }
     }
 
-    private fun write(file: Uri, text: String) =
+    private fun write(file: Uri, content: ByteArray) =
         try {
-            contentResolver.openOutputStream(file, "wt")?.use { it.write(text.toByteArray()) } != null
+            contentResolver.openOutputStream(file, "wt")?.use { it.write(content) } != null
         } catch (_: IOException) {
             false
         }

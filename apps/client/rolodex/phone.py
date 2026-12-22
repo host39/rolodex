@@ -16,9 +16,10 @@ from contextlib import closing
 from pathlib import Path
 from uuid import UUID
 
-from PIL import Image, ImageOps
+from PIL import Image
 
 from . import Client, Record, RolodexError
+from .images import InvalidPhoto, check, upright
 from .model import parse_url
 
 MAX_CARD = 2 * 1024 * 1024
@@ -27,12 +28,15 @@ MAX_CARD = 2 * 1024 * 1024
 def _photo(photos):
     best = None
     for item in photos:
-        with Image.open(
-            io.BytesIO(base64.b64decode(item["data"], validate=True)),
-            formats=("JPEG", "PNG", "WEBP"),
-        ) as image:
+        payload = base64.b64decode(item["data"])
+        try:
+            check(payload, item["mime"])
+        except InvalidPhoto:
+            # The Android app reads some photos that this computer cannot.
+            continue
+        with Image.open(io.BytesIO(payload), formats=("JPEG", "PNG", "WEBP")) as image:
             if best is None or min(image.size) > min(best.size):
-                best = ImageOps.exif_transpose(image).convert("RGB")
+                best = upright(image).convert("RGB")
     if best is None:
         return None
     best.thumbnail((720, 720), Image.Resampling.LANCZOS)

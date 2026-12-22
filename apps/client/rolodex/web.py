@@ -25,6 +25,7 @@ from .transfer import apply_import, export_json, preview_import, select
 COOKIE = "rolodex_session"
 SESSION_AGE = 8 * 60 * 60
 MAX_LISTED = 5000
+MAX_SELECTION = 64 * 1024
 SUMMARY_FIELDS = {
     "name",
     "work",
@@ -40,6 +41,11 @@ SUMMARY_FIELDS = {
     "custom",
     "starred",
 }
+
+
+def now():
+    """Seconds since the start, including sleep, so a session ends on a sleeping device too."""
+    return time.clock_gettime(time.CLOCK_BOOTTIME)
 
 
 def export_record(record):
@@ -86,7 +92,7 @@ class WebServer(ThreadingHTTPServer):
         self.session = ""
         self.expires = 0
         self.capacity = threading.BoundedSemaphore(12)
-        self.session_lock = threading.Lock()
+        self.session_lock = threading.RLock()
 
     def unlock(self, code):
         with self.session_lock:
@@ -95,15 +101,15 @@ class WebServer(ThreadingHTTPServer):
             ):
                 return None
             self.session = secrets.token_urlsafe(32)
-            self.expires = time.monotonic() + SESSION_AGE
+            self.expires = now() + SESSION_AGE
             return self.session
 
     def unlocked(self, cookie):
         with self.session_lock:
-            return (
-                bool(self.session)
-                and time.monotonic() < self.expires
-                and compare_digest(cookie.encode("utf-8"), self.session.encode("ascii"))
+            if self.session and now() >= self.expires:
+                self.lock()
+            return bool(self.session) and compare_digest(
+                cookie.encode("utf-8"), self.session.encode("ascii")
             )
 
     def lock(self):
@@ -306,7 +312,7 @@ class Handler(BaseHTTPRequestHandler):
         ):
             self.handle_proposal(path)
         elif path == "/api/export" and self.command == "POST":
-            body = self.read_json(2048)
+            body = self.read_json(MAX_SELECTION)
             require(
                 body.keys() <= {"confirmed", "archived"}
                 or body.keys() == {"confirmed", "ids"},
@@ -316,18 +322,9 @@ class Handler(BaseHTTPRequestHandler):
             require(
                 archived is None or type(archived) is bool, "Invalid archive selection"
             )
+            require(body.get("ids", []) is not None, "Choose 1 to 1000 contacts")
             require(body.get("confirmed") is True, "Confirm the plaintext export first")
-            client = self.server.client
-            if "ids" in body:
-                records = select(client, body["ids"])
-            elif archived is None:
-                records = client.records()
-            else:
-                records = (
-                    record
-                    for record in client.records()
-                    if record.data.get("archived", False) == archived
-                )
+            records = select(self.server.client, body.get("ids"), archived=archived)
             exported = export_json(records, confirmed=True)
             self.send_bytes(
                 200,
