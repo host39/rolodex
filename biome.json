@@ -44,11 +44,11 @@
   },
   "overrides": [
     {
-      "includes": ["apps/web/src/styles/**"],
+      "includes": ["scripts/**"],
       "linter": {
         "rules": {
-          "style": {
-            "noDescendingSpecificity": "off"
+          "suspicious": {
+            "noConsole": "off"
           }
         }
       }

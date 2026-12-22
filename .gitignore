@@ -1,16 +1,43 @@
-/target/
-.env
-.env.*
-!.env.example
-__pycache__/
-*.egg-info/
-.venv/
-.pytest_cache/
-
-# Node
+# dependencies
 node_modules
+
+# build artifacts
+target
 dist
+out
+
+# env files
+.env
+# Stricter than the template: no env file but a sample is ever committed.
+.env.*
+!.env.sample
+
+# Bruno
+.run/
 
 # Claude Code personal overrides
 CLAUDE.local.md
 .claude/settings.local.json
+
+# editor
+.idea
+*.swp
+*.swo
+*~
+
+# os
+.DS_Store
+Thumbs.db
+
+# tmp files
+.#*
+*.tmp
+*.temp
+
+# Python (hook scripts)
+__pycache__/
+
+# Trusted client
+.venv/
+*.egg-info/
+.pytest_cache/

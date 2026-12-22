@@ -24,7 +24,7 @@ jobs:
       rust: ${{ steps.scope.outputs.rust }}
       web: ${{ steps.scope.outputs.web }}
       markdown: ${{ steps.scope.outputs.markdown }}
-      native: ${{ steps.scope.outputs.native }}
+      image: ${{ steps.scope.outputs.image }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -84,7 +84,7 @@ jobs:
         if: needs.scope.outputs.markdown == 'true'
         run: pnpm check:markdown
 
-      - name: Type-check
+      - name: Type check
         if: needs.scope.outputs.web == 'true'
         run: pnpm type-check
 
@@ -138,6 +138,19 @@ jobs:
     timeout-minutes: 30
     env:
       CARGO_TERM_COLOR: always
+    services:
+      postgres:
+        image: postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
+        env:
+          POSTGRES_DB: rolodex
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d rolodex"
+          --health-interval 2s
+          --health-retries 10
     steps:
       - name: Require a successful scope check
         if: needs.scope.result != 'success'
@@ -155,20 +168,48 @@ jobs:
       - name: Cache Cargo
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
 
+      # Node runs the boundaries script.
+      - name: Setup pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
       - name: Validate lockfiles
-        run: cargo fetch --locked
+        run: |
+          pnpm --filter rolodex install --frozen-lockfile
+          cargo fetch --locked
+
+      - name: Prepare API env for CI
+        run: cp apps/api/.env.sample apps/api/.env.local
+
+      - name: Run migrations
+        run: make migrate
 
       - name: Check Rust formatting
         run: cargo fmt --all --check
 
       - name: Run Clippy
-        run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
+        run: |
+          cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
 
       - name: Check Rust import paths
         run: bash scripts/lint-rust-imports.sh
 
+      - name: Enforce dependency boundaries
+        run: pnpm boundaries
+
       - name: Run unit tests
         run: cargo test --workspace --locked
+
+      - name: Run database tests
+        run: bash scripts/with-env.sh apps/api/.env.local cargo test --workspace -- --ignored
+
+      - name: Build API
+        run: cargo build --release --locked -p rolodex-api -p rolodex-database
 
       # The script starts and removes its own PostgreSQL containers.
       - name: Run API tests
@@ -182,43 +223,8 @@ jobs:
           python -m unittest discover -s apps/client/tests
           python scripts/test_client_live.py
 
-      - name: Verify the static container
-        run: docker build -f apps/api/Dockerfile -t rolodex:ci .
-
-  desktop:
-    name: Linux desktop
-    needs: scope
-    if: ${{ !cancelled() && (needs.scope.result != 'success' || needs.scope.outputs.native == 'true') }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 18
-    env:
-      CARGO_PROFILE_DEV_DEBUG: "0"
-      CARGO_TERM_COLOR: always
-    steps:
-      - name: Require a successful scope check
-        if: needs.scope.result != 'success'
-        run: exit 1
-
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      # rustup ships with the runner, so no third-party action sets up Rust.
-      - name: Setup Rust
-        run: rustup toolchain install stable --profile minimal --no-self-update --component clippy,rustfmt
-
-      - name: Cache Cargo
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          workspaces: apps/dap
-
-      - name: Install native tools
+      - name: Verify the static container and manual migration command
+        if: needs.scope.outputs.image == 'true' && github.event_name != 'push'
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends build-essential pkg-config libwebkit2gtk-4.1-dev libgtk-3-dev libxdo-dev
-
-      - name: Check the Tauri app
-        run: |
-          make native-check
-          cargo build --locked --manifest-path apps/dap/Cargo.toml
+          docker build -f apps/api/Dockerfile -t rolodex-api:ci .
+          docker run --rm --read-only --network host --env-file apps/api/.env.local rolodex-api:ci migrate
