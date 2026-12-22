@@ -207,7 +207,7 @@ class PhoneTests(Service):
         fill(0, "Robin")
         hide_keyboard()
         shot("new-contact")
-        tap("Save")
+        tap("Save Contact")
         see("Edit")
         self.assertIn("Robin", [item.data["name"] for item in self.client.search()])
         back()
