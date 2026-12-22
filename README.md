@@ -99,3 +99,7 @@ Set `ROLODEX_TOKEN` in `apps/api/.env.local` before `make dev`. `python3 scripts
 | `packages/logger` | `rolodex-logger` | tracing subscriber (readable locally, JSON elsewhere) |
 
 The project follows [RustInit](https://github.com/atb00ker/template-rust-init). The single-owner vault uses a bearer token and has no account system, and `make install` turns on the Git hooks in `.husky/`.
+
+## License
+
+[PolyForm Noncommercial License 1.0.0](./LICENSE). Noncommercial use, changes, and redistribution are allowed as long as the license terms and the `Required Notice` line travel with the code. Commercial use needs a separate license from the copyright holder.
