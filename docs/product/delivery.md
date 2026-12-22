@@ -1,4 +1,4 @@
-# Requirements and delivery
+# Requirements and Delivery
 
 | Requirement | Tracking |
 | --- | --- |
@@ -12,8 +12,7 @@
 
 The cross-feature acceptance flow runs through records and relationships in #4, finding by meeting context and restoring in #5, and the phone data minimization and device checks in #6. The initial deployment targets a single owner on a self-hosted service. [#2](https://github.com/host39/rolodex/issues/2) tracks its starter conventions and verification.
 
-
-## Relationship navigation decision
+## Relationship Navigation Decision
 
 Defer a standalone graph for the first version. A contact detail with typed links already serves the core task of finding someone by meeting context and following a relationship. Named outward links can be shown without implying that they are full contacts. There is no evidence yet that a graph helps with that workflow.
 

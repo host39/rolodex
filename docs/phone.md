@@ -1,26 +1,26 @@
-# Recognize selected callers on Android
+# Recognize Selected Callers on Android
 
 Use a **dedicated, private Radicale address book** and DAVx⁵. The trusted client decrypts contacts locally. Only explicitly selected, active people with numbers get cards. Each vCard contains an opaque identifier, the name, all numbers and at most one photo. The client picks the photo with the largest short side, corrects orientation and sends a fresh JPEG up to 720 pixels per side without the original metadata. Notes, relationships, employer, links, custom fields, tags and attachments stay out of the book.
 
 **Privacy boundary.** Radicale and the phone can read these cards. The vault's end-to-end encryption ends at the client. Secure the server storage, device and backups. Disable cloud contacts uploads and automatic contact sharing. Review which apps have Contacts permission. No Google account or Google sync service is required.
 
-## Set up once
+## Set Up Once
 
 1. Install the Rolodex Python client on the trusted computer and configure the vault as usual. Keep the vault key and token off the phone and the CardDAV server.
 2. On your own authenticated Radicale server behind HTTPS, create a dedicated account and an empty address book. Copy its full collection URL. Use an account limited to this book. Do not reuse the vault token. TLS certificates must be trusted. Redirects are rejected. Plain HTTP works only on explicit loopback IPs for local testing.
 3. In Bash, load credentials from your secret manager or use a hidden prompt. Replace the example URL and user. Keep these variables out of shell history, scripts and version control.
 
-```bash
-export ROLODEX_CARDDAV_URL=https://contacts.example.org/owner/phone/
-export ROLODEX_CARDDAV_USER=owner
-read -rs -p "CardDAV password " ROLODEX_CARDDAV_PASSWORD
-echo
-export ROLODEX_CARDDAV_PASSWORD
-```
+   ```bash
+   export ROLODEX_CARDDAV_URL=https://contacts.example.org/owner/phone/
+   export ROLODEX_CARDDAV_USER=owner
+   read -rs -p "CardDAV password " ROLODEX_CARDDAV_PASSWORD
+   echo
+   export ROLODEX_CARDDAV_PASSWORD
+   ```
 
 4. On Android, install DAVx⁵ from F-Droid. Add an account using the server base URL and CardDAV credentials. Grant contact access, refresh address books, select only this book and enable read-only sync. Enable this account in the Contacts app and grant Contacts access to the dialer and messaging app.
 
-## Sync and verify
+## Sync and Verify
 
 Set `phone_sync` to `true` for one test contact. Keep a second test contact unselected. Use the latest revision for updates.
 
