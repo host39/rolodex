@@ -11,6 +11,7 @@ from uuid import UUID
 from . import images
 
 MAX_BYTES = 16 * 1024 * 1024
+PHOTO_TYPES = {"image/jpeg", "image/png", "image/webp"}
 MAX_JSON = MAX_BYTES - 32  # Version, nonce and authentication tag
 OPTIONAL_FIELDS = {
     "work",
@@ -93,7 +94,7 @@ def check_media(item, photo):
     except ValueError:
         raise RolodexError("Invalid base64") from None
     if photo:
-        require(mime in images.FORMATS, "Unsupported photo type")
+        require(mime in PHOTO_TYPES, "Unsupported photo type")
         try:
             images.check(payload, mime)
         except images.InvalidPhoto:

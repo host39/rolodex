@@ -13,22 +13,20 @@ import kotlin.math.max
 object Photos {
     private const val MAX_PIXELS = 40_000_000L
     private const val THUMBNAIL = 256
-    private val formats = setOf("image/jpeg", "image/png", "image/webp")
 
     private class Refused : IOException()
 
     @JvmStatic
     fun valid(payload: ByteArray, mime: String): Boolean =
-        mime in formats &&
-            try {
-                decode(payload) { info ->
-                    val pixels = info.size.width.toLong() * info.size.height
-                    if (info.mimeType != mime || info.isAnimated || pixels > MAX_PIXELS) throw Refused()
-                }.recycle()
-                true
-            } catch (_: IOException) {
-                false
-            }
+        try {
+            decode(payload) { info ->
+                val pixels = info.size.width.toLong() * info.size.height
+                if (info.mimeType != mime || info.isAnimated || pixels > MAX_PIXELS) throw Refused()
+            }.recycle()
+            true
+        } catch (_: IOException) {
+            false
+        }
 
     @JvmStatic
     fun thumbnail(payload: ByteArray): ByteArray {
