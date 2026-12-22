@@ -1,7 +1,6 @@
 //! The vault API. Bodies are opaque envelopes; `ETag` and `If-Match` carry quoted decimal
 //! revisions.
 
-use axum::body::Bytes;
 use axum::extract::{DefaultBodyLimit, State};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::middleware::from_fn_with_state;
@@ -9,7 +8,9 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::{Json, Router};
 use rolodex_core::{DomainError, ExpectedRevision, RecordVersion};
-use rolodex_middleware::{Bearer, HttpError, PathParams, QueryParams, auth, method_not_allowed};
+use rolodex_middleware::{
+    Bearer, HttpError, PathParams, QueryParams, RawBody, auth, method_not_allowed,
+};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -78,7 +79,7 @@ async fn write(
     State(state): State<AppState>,
     PathParams(id): PathParams<Uuid>,
     headers: HeaderMap,
-    bytes: Bytes,
+    RawBody(bytes): RawBody,
 ) -> Result<Response, HttpError> {
     let expected = expected_revision(&headers)?;
     let saved = state
@@ -283,7 +284,7 @@ mod tests {
         let largest = call(&app, "PUT", &record(), &["\"0\""], vec![0; BODY_LIMIT]).await;
         assert_eq!(largest.status, StatusCode::NO_CONTENT);
         let larger = call(&app, "PUT", &record(), &["\"1\""], vec![0; BODY_LIMIT + 1]).await;
-        assert_eq!(larger.status, StatusCode::PAYLOAD_TOO_LARGE);
+        assert_error(&larger, StatusCode::PAYLOAD_TOO_LARGE, "PAYLOAD_TOO_LARGE");
     }
 
     #[tokio::test]
