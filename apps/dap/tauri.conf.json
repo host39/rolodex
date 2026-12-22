@@ -34,7 +34,7 @@
   "bundle": {
     "active": true,
     "targets": ["deb"],
-    "category": "Office",
+    "category": "Productivity",
     "shortDescription": "Private contacts and relationships",
     "icon": ["icons/icon.png"]
   },
