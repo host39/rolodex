@@ -4,6 +4,8 @@ pub mod entities;
 pub mod repositories;
 pub mod services;
 
-pub use crate::domains::records::entities::{ExpectedRevision, MIN_CIPHERTEXT, Record};
+pub use crate::domains::records::entities::{
+    ExpectedRevision, MIN_CIPHERTEXT, Record, RecordVersion,
+};
 pub use crate::domains::records::repositories::RecordRepository;
 pub use crate::domains::records::services::RecordService;

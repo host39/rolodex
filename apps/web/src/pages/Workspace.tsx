@@ -21,6 +21,7 @@ import { filterHeading, firstName, plural } from "@web/format";
 import { Archived } from "@web/pages/Archived";
 import { PhoneTabs } from "@web/pages/PhoneTabs";
 import { Settings } from "@web/pages/Settings";
+import { useBack } from "@web/phone";
 import { type Preferences, type SetPreference, VIEWS, type View } from "@web/preferences";
 import { useShortcuts } from "@web/shortcuts";
 import type { Changes, Contact, Duplicate, Filters, Link, StoredLink } from "@web/types";
@@ -307,10 +308,14 @@ export function Workspace({
       }}
     />
   );
-  const leaveReview = () => {
+  const leavePage = () => {
     setPair(undefined);
     go("contacts");
   };
+  useBack(filtered, () => setFilters({}));
+  useBack(view === "Relationships", () => show("List"));
+  useBack(page !== "contacts", leavePage);
+  useBack(selected.length > 0, () => select([]));
   const menu: [string, LucideIcon, () => void][] = [
     ["Settings", SettingsIcon, () => go("settings")],
     ["Import and Export", Upload, () => setPopup("transfer")],
@@ -411,7 +416,7 @@ export function Workspace({
 
       {page === "settings" && (
         <Settings
-          {...{ vault, preferences, set }}
+          {...{ vault, preferences, set, ask }}
           back={() => go("contacts")}
           showSynced={() => applyFilters({ phone_sync: ["true"] })}
         />
@@ -512,7 +517,7 @@ export function Workspace({
           title="Review"
           subtitle="Nothing Changes Until You Choose"
           kind="wide"
-          close={leaveReview}
+          close={leavePage}
         >
           {reviewContent}
         </Dialog>

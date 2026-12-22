@@ -23,6 +23,7 @@ help:
 	@echo "  check          Format, lint, type-check, test, and check dependency boundaries"
 	@echo "  build          Release API binary + production web bundle"
 	@echo "  native-check   rustfmt, clippy, and tests of the Tauri app (needs WebKitGTK)"
+	@echo "  android        Lint and build the Android app (needs the Android SDK and Java 21)"
 	@echo "  clean          Wipe build output, dependencies, and the development database volume"
 
 install:
@@ -95,8 +96,9 @@ clean:
 	docker compose down -v
 	cargo clean
 	cargo clean --manifest-path apps/dap/Cargo.toml
+	rm -rf apps/apk/.gradle apps/apk/build apps/apk/app/build
 	find . -name node_modules -type d -prune -exec rm -rf {} +
 	find . \( -name dist -o -name test-results -o -name playwright-report \) -type d -prune -exec rm -rf {} +
 
-# Desktop app.
+# Desktop and Android apps.
 include native.mk

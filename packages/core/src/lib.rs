@@ -10,7 +10,7 @@ pub mod ports;
 pub mod shared;
 
 pub use crate::domains::records::{
-    ExpectedRevision, MIN_CIPHERTEXT, Record, RecordRepository, RecordService,
+    ExpectedRevision, MIN_CIPHERTEXT, Record, RecordRepository, RecordService, RecordVersion,
 };
 // Ports (interfaces implemented by adapters in other crates)
 pub use crate::ports::logger::LogLevel;

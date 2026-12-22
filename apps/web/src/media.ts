@@ -1,3 +1,4 @@
+import { ask, onPhone } from "@web/phone";
 import type { Media } from "@web/types";
 
 const MAX_BYTES = 12 * 1024 * 1024;
@@ -24,7 +25,11 @@ export async function readMedia(file: File): Promise<Media> {
   };
 }
 
-export function saveFile(name: string, text: string) {
+export async function saveFile(name: string, text: string) {
+  if (onPhone) {
+    await ask("save", { name, text });
+    return;
+  }
   const href = URL.createObjectURL(new Blob([text], { type: "application/json" }));
   const anchor = document.createElement("a");
   anchor.href = href;

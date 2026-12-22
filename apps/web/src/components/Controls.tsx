@@ -1,3 +1,4 @@
+import { useBack } from "@web/phone";
 import { X } from "lucide-react";
 import { type ComponentProps, type ReactNode, useEffect, useRef, useState } from "react";
 
@@ -120,6 +121,7 @@ export function Popover({
 }) {
   const [open, setOpen] = useState(false);
   const area = useRef<HTMLDivElement>(null);
+  useBack(open, () => setOpen(false));
   useEffect(() => {
     if (!open) return;
     const outside = (event: PointerEvent) => {

@@ -1,5 +1,5 @@
 use async_trait::async_trait;
-use rolodex_core::{DomainError, DomainResult, Record, RecordRepository};
+use rolodex_core::{DomainError, DomainResult, Record, RecordRepository, RecordVersion};
 use uuid::Uuid;
 
 use crate::types::DbPool;
@@ -16,14 +16,19 @@ impl SqlxRecordRepository {
 
 #[async_trait]
 impl RecordRepository for SqlxRecordRepository {
-    async fn list(&self, after: Option<Uuid>) -> DomainResult<Vec<Uuid>> {
-        sqlx::query_scalar(
-            "SELECT id FROM records WHERE $1::uuid IS NULL OR id > $1 ORDER BY id LIMIT 100",
+    async fn list(&self, after: Option<Uuid>) -> DomainResult<Vec<RecordVersion>> {
+        let rows: Vec<(Uuid, i64)> = sqlx::query_as(
+            "SELECT id, revision FROM records
+            WHERE $1::uuid IS NULL OR id > $1 ORDER BY id LIMIT 100",
         )
         .bind(after)
         .fetch_all(&self.pool)
         .await
-        .map_err(|error| DomainError::internal("database.records.list.failed", error))
+        .map_err(|error| DomainError::internal("database.records.list.failed", error))?;
+        Ok(rows
+            .into_iter()
+            .map(|(id, revision)| RecordVersion { id, revision })
+            .collect())
     }
 
     async fn get(&self, id: Uuid) -> DomainResult<Option<Record>> {

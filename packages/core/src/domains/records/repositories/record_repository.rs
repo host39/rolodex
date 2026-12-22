@@ -1,14 +1,14 @@
 use async_trait::async_trait;
 use uuid::Uuid;
 
-use crate::domains::records::entities::Record;
+use crate::domains::records::entities::{Record, RecordVersion};
 use crate::shared::errors::DomainResult;
 
 /// Storage of records. Every change names the revision it replaces and happens atomically.
 #[async_trait]
 pub trait RecordRepository: Send + Sync {
-    /// The next ids after `after`, in ascending order, one page at most.
-    async fn list(&self, after: Option<Uuid>) -> DomainResult<Vec<Uuid>>;
+    /// The next records after `after`, in ascending order of id, one page at most.
+    async fn list(&self, after: Option<Uuid>) -> DomainResult<Vec<RecordVersion>>;
 
     async fn get(&self, id: Uuid) -> DomainResult<Option<Record>>;
 

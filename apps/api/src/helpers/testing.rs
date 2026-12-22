@@ -9,7 +9,7 @@ use axum::Router;
 use axum::body::{Body, Bytes};
 use axum::http::{HeaderMap, Request, StatusCode};
 use http_body_util::BodyExt;
-use rolodex_core::{DomainError, DomainResult, Record, RecordRepository};
+use rolodex_core::{DomainError, DomainResult, Record, RecordRepository, RecordVersion};
 use rolodex_database::DbConfig;
 use serde_json::Value;
 use tower::ServiceExt;
@@ -31,11 +31,15 @@ impl MemoryRecords {
 
 #[async_trait]
 impl RecordRepository for MemoryRecords {
-    async fn list(&self, after: Option<Uuid>) -> DomainResult<Vec<Uuid>> {
+    async fn list(&self, after: Option<Uuid>) -> DomainResult<Vec<RecordVersion>> {
         let records = self.records();
-        let ids = records.keys().copied();
-        Ok(ids
-            .filter(|id| after.is_none_or(|last| *id > last))
+        Ok(records
+            .iter()
+            .filter(|(id, _)| after.is_none_or(|last| **id > last))
+            .map(|(id, record)| RecordVersion {
+                id: *id,
+                revision: record.revision,
+            })
             .collect())
     }
 
@@ -95,7 +99,7 @@ fn failed() -> DomainError {
 
 #[async_trait]
 impl RecordRepository for FailingRecords {
-    async fn list(&self, _: Option<Uuid>) -> DomainResult<Vec<Uuid>> {
+    async fn list(&self, _: Option<Uuid>) -> DomainResult<Vec<RecordVersion>> {
         Err(failed())
     }
 

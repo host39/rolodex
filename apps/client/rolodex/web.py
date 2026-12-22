@@ -6,7 +6,6 @@ import mimetypes
 import secrets
 import threading
 import time
-from base64 import b64decode
 from datetime import date
 from hmac import compare_digest
 from http.cookies import CookieError, SimpleCookie
@@ -324,7 +323,11 @@ class Handler(BaseHTTPRequestHandler):
             elif archived is None:
                 records = client.records()
             else:
-                records = client.search(archived=archived)
+                records = (
+                    record
+                    for record in client.records()
+                    if record.data.get("archived", False) == archived
+                )
             exported = export_json(records, confirmed=True)
             self.send_bytes(
                 200,
@@ -450,9 +453,9 @@ class Handler(BaseHTTPRequestHandler):
             client.delete(identifier, body["revision"])
             self.send_json({})
         elif self.command == "GET" and segments[4:] == ["photo"]:
-            photos = client.get(identifier).data.get("photos", [])
-            if photos:
-                self.send_bytes(200, b64decode(photos[0]["data"]), photos[0]["mime"])
+            photo = client.thumbnail(identifier)
+            if photo:
+                self.send_bytes(200, photo, "image/jpeg")
             else:
                 self.error(404, "No photo")
         else:

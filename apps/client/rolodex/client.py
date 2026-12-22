@@ -4,13 +4,13 @@ import hashlib
 import os
 import re
 import stat
+import threading
+from base64 import b64decode
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 from http.client import HTTPConnection, HTTPException, HTTPSConnection
 from pathlib import Path
 from uuid import uuid4
-
-from cryptography.exceptions import InvalidTag
-from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 from .filters import Filters
 from .model import (
@@ -25,8 +25,12 @@ from .model import (
     require,
     validate,
 )
+from .sealing import Sealer, Tampered
+from .summaries import Summaries, summarize
 
 VERSION = b"RDX1"
+# The service answers eight requests at once, and other clients need some of them.
+PARALLEL_READS = 4
 VAULT_ID = "00000000-0000-0000-0000-000000000000"
 VAULT_CHECK = {"name": "Rolodex vault key check"}
 
@@ -53,7 +57,7 @@ def initialize():
         with os.fdopen(
             os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), "wb"
         ) as output:
-            output.write(AESGCM.generate_key(bit_length=256))
+            output.write(os.urandom(32))
             output.flush()
             os.fsync(output.fileno())
     except FileExistsError:
@@ -92,11 +96,11 @@ class Client:
             os.getenv("ROLODEX_URL", ""), os.getenv("ROLODEX_TOKEN", ""), read_key()
         )
 
-    def __init__(self, url: str, token: str, key: bytes):
+    def __init__(self, url: str, token: str, key: bytes, summaries: Path | None = None):
         parts = parse_url(url)
         require(
             parts.path in ("", "/") and not parts.query and not parts.fragment,
-            "Set ROLODEX_URL to the service origin",
+            "Use the service address without a path",
         )
         require(
             parts.scheme == "https"
@@ -108,14 +112,16 @@ class Client:
         )
         require(
             isinstance(token, str) and re.fullmatch(r"[!-~]{1,4096}", token),
-            "Set ROLODEX_TOKEN",
+            "Set the service token",
         )
         require(isinstance(key, bytes) and len(key) == 32, "Expected a 32-byte key")
         self.url = url.rstrip("/")
         self.key_id = hashlib.sha256(key).hexdigest()
         self._parts = parts
         self._token = token
-        self._cipher = AESGCM(key)
+        self._sealer = Sealer(key)
+        self._summaries = Summaries(self._sealer, summaries)
+        self._reading = threading.Lock()
 
     def _request(
         self, suffix, payload=None, expected=None, limit=MAX_BYTES, method="GET"
@@ -165,10 +171,8 @@ class Client:
             "Invalid encrypted record",
         )
         try:
-            body = self._cipher.decrypt(
-                envelope[4:16], envelope[16:], associated(identifier, revision)
-            )
-        except InvalidTag:
+            body = self._sealer.open(envelope[4:], associated(identifier, revision))
+        except Tampered:
             raise RolodexError(
                 "Record authentication failed. Check the local key and service."
             ) from None
@@ -179,19 +183,18 @@ class Client:
     def _save(self, identifier, expected, data):
         body = encode(data)
         revision = expected + 1
-        nonce = os.urandom(12)
-        envelope = (
-            VERSION
-            + nonce
-            + self._cipher.encrypt(nonce, body, associated(identifier, revision))
-        )
+        envelope = VERSION + self._sealer.seal(body, associated(identifier, revision))
         tag, _ = self._request("/" + identifier, envelope, expected, method="PUT")
         require(
             tag == f'"{revision}"', "Unexpected revision after write. Check the record."
         )
-        return Record(identifier, revision, data)
+        record = Record(identifier, revision, data)
+        if identifier != VAULT_ID:
+            self._summaries.put(record)
+        return record
 
-    def _check_vault(self):
+    def check_key(self):
+        """Prove that this key opens the vault. The first use of a new vault stores the proof."""
         try:
             check = self._read(VAULT_ID)
         except NotFound:
@@ -212,7 +215,7 @@ class Client:
 
     def create(self, data: dict) -> Record:
         validate(data)
-        self._check_vault()
+        self.check_key()
         identifier = str(uuid4())
         self._check_links(identifier, data.get("relationships", []))
         return self._save(identifier, 0, data)
@@ -268,27 +271,75 @@ class Client:
             resolved.append(link)
         return resolved
 
-    def records(self):
-        """Stream all records, including archived entries, one page at a time."""
+    def _versions(self):
+        """Stream the ID and revision of every record, one page at a time."""
         after = ""
         while True:
             suffix = "?after=" + after if after else ""
             _, body = self._request(suffix, limit=8192)
             page = parse_object(body)
             require(
-                page.keys() == {"ids"}
-                and isinstance(page["ids"], list)
-                and len(page["ids"]) <= 100,
+                page.keys() == {"records"}
+                and isinstance(page["records"], list)
+                and len(page["records"]) <= 100
+                and all(
+                    isinstance(entry, dict)
+                    and entry.keys() == {"id", "revision"}
+                    and type(entry["revision"]) is int
+                    for entry in page["records"]
+                ),
                 "Invalid record page",
             )
-            if not page["ids"]:
+            if not page["records"]:
                 return
-            for identifier in page["ids"]:
+            for entry in page["records"]:
+                identifier = entry["id"]
                 check_id(identifier)
                 require(identifier > after, "Unordered record page")
                 after = identifier
                 if identifier != VAULT_ID:
-                    yield self.get(identifier)
+                    yield identifier, entry["revision"]
+
+    def records(self):
+        """Stream all records with their files, including archived entries."""
+        for identifier, _ in self._versions():
+            yield self.get(identifier)
+
+    def summaries(self) -> list[Record]:
+        """All records without file contents. Reads only what changed since the last call."""
+
+        def read(identifier):
+            try:
+                self._summaries.put(self.get(identifier))
+            except NotFound:
+                return
+
+        with self._reading:
+            versions = dict(self._versions())
+            self._summaries.keep(versions.keys())
+            changed = [
+                identifier
+                for identifier, revision in versions.items()
+                if not (known := self._summaries.get(identifier))
+                or known.record.revision != revision
+            ]
+            try:
+                with ThreadPoolExecutor(PARALLEL_READS) as pool:
+                    for _ in pool.map(read, changed):
+                        pass
+            finally:
+                # An interrupted first read continues where it stopped.
+                self._summaries.save()
+            return [
+                known.record
+                for identifier in versions
+                if (known := self._summaries.get(identifier))
+            ]
+
+    def thumbnail(self, identifier: str) -> bytes | None:
+        """A small JPEG of the contact's first photo."""
+        known = self._summaries.get(identifier) or summarize(self.get(identifier))
+        return b64decode(known.thumbnail) if known.thumbnail else None
 
     def search(
         self,
@@ -298,13 +349,14 @@ class Client:
         filters: dict | None = None,
         upcoming_days: int = 30,
     ):
+        """Matching records, without the contents of their photos and attachments."""
         require(
             isinstance(query, str) and len(query) <= 512 and type(archived) is bool,
             "Invalid search",
         )
         selected = Filters(filters, upcoming_days)
         terms = query.casefold().split()
-        for record in self.records():
+        for record in self.summaries():
             if record.data.get("archived", False) != archived or not selected.matches(
                 record.data
             ):

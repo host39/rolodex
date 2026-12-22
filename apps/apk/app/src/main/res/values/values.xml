@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Rolodex</string>
+    <string name="protect_title">Protect Your Vault Key</string>
+    <string name="unlock_title">Unlock Rolodex</string>
+    <string name="cannot_start">Rolodex Cannot Start</string>
+    <string name="port_taken">Another App Is Using the Port Rolodex Needs. Close It and Open Rolodex Again.</string>
+    <string name="old_webview">Update Android System WebView, Then Open Rolodex Again.</string>
+    <string name="close">Close</string>
+    <color name="ink">#23303A</color>
+    <style name="Rolodex" parent="android:Theme.DeviceDefault.DayNight">
+        <item name="android:windowActionBar">false</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowBackground">@color/ink</item>
+        <item name="android:windowSplashScreenBackground">@color/ink</item>
+    </style>
+</resources>

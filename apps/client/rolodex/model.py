@@ -1,7 +1,6 @@
 """Validate contact JSON at both ends of local serialization."""
 
 import base64
-import io
 import json
 import re
 from dataclasses import dataclass, field
@@ -9,7 +8,7 @@ from datetime import date
 from urllib.parse import urlsplit
 from uuid import UUID
 
-from PIL import Image
+from . import images
 
 MAX_BYTES = 16 * 1024 * 1024
 MAX_JSON = MAX_BYTES - 32  # Version, nonce and authentication tag
@@ -33,7 +32,6 @@ OPTIONAL_FIELDS = {
     "photos",
     "attachments",
 }
-PHOTO_FORMATS = {"image/jpeg": "JPEG", "image/png": "PNG", "image/webp": "WEBP"}
 
 
 class RolodexError(Exception):
@@ -95,24 +93,10 @@ def check_media(item, photo):
     except ValueError:
         raise RolodexError("Invalid base64") from None
     if photo:
-        require(mime in PHOTO_FORMATS, "Unsupported photo type")
+        require(mime in images.FORMATS, "Unsupported photo type")
         try:
-            with Image.open(
-                io.BytesIO(payload), formats=[PHOTO_FORMATS[mime]]
-            ) as image:
-                require(
-                    image.width * image.height <= 40_000_000
-                    and not getattr(image, "is_animated", False),
-                    "Invalid photo dimensions or animation",
-                )
-                image.load()
-        except (
-            ValueError,
-            OSError,
-            SyntaxError,
-            Image.DecompressionBombError,
-            OverflowError,
-        ):
+            images.check(payload, mime)
+        except images.InvalidPhoto:
             raise RolodexError("Invalid photo") from None
 
 

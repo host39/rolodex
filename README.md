@@ -33,6 +33,7 @@ Keep the database port private. For access from another machine, expose the API 
 Use the [trusted client](apps/client/README.md) to create, edit, link, search, archive, restore and delete contacts.
 For the browser interface on your trusted machine, see [Rolodex Web](apps/web/README.md).
 The [Linux desktop window](apps/dap/README.md) uses that same local service.
+The [Android app](apps/apk/README.md) holds the key itself and opens with a fingerprint.
 
 ## Vault API
 
@@ -42,7 +43,7 @@ Send `Authorization: Bearer <ROLODEX_TOKEN>` on every `/v1/records` request. Thi
 | --- | --- |
 | `GET /health` | Process liveness |
 | `GET /ready` | Database and required columns available |
-| `GET /v1/records?after=<uuid>` | Up to 100 record IDs in ascending order. Omit the cursor on the first request. Repeat using the last ID until the response is empty. |
+| `GET /v1/records?after=<uuid>` | Up to 100 records as `{"records":[{"id","revision"}]}`, in ascending order of ID. Omit the cursor on the first request. Repeat using the last ID until the response is empty. |
 | `GET /v1/records/<uuid>` | Binary envelope with a quoted decimal revision in `ETag`, or 404 |
 | `PUT /v1/records/<uuid>` | Binary envelope of 28 bytes to 16 MiB. Send the quoted expected revision in `If-Match`, or `"0"` to create. A successful write returns 204 and the new `ETag`. |
 | `DELETE /v1/records/<uuid>` | Removes the record for good. Send the quoted current revision in `If-Match`. Returns 204, or 412 when the revision is stale or the record is gone. |
@@ -78,6 +79,7 @@ Set `ROLODEX_TOKEN` in `apps/api/.env.local` before `make dev`. `python3 scripts
 | `make audit` | Dependency advisories, licenses and sources by `deny.toml`, plus `pnpm audit --prod` |
 | `make build` | Release API binary + production web bundle |
 | `make native-check` | rustfmt, Clippy and tests of the desktop app |
+| `make android` | Lint and build the Android app |
 | `make clean` | Wipe build output, dependencies and the development database volume |
 
 `make update` has no release cooldown for Cargo; see [dependency updates](docs/dependency-updates.md).
@@ -90,6 +92,7 @@ Set `ROLODEX_TOKEN` in `apps/api/.env.local` before `make dev`. `python3 scripts
 | `apps/client` | `rolodex-client` | Trusted Python client: encryption, CLI, local web service, MCP, phone sync |
 | `apps/web` | `@rolodex/web` | React web app the client serves |
 | `apps/dap` | `rolodex-dap` | Tauri window for Linux (own Cargo workspace) |
+| `apps/apk` | `rolodex-android` | Android app: the trusted client and the web app on the phone |
 | `packages/core` | `rolodex-core` | Records, the revision rule, the repository port, shared errors and types |
 | `packages/database` | `rolodex-database` | Postgres pool, env, migrations, sqlx repository |
 | `packages/middleware` | `rolodex-middleware` | Bearer auth, error handler, request id, request logger, security headers, deadline |

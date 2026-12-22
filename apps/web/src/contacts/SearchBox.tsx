@@ -2,6 +2,7 @@ import { contacts } from "@web/api";
 import { IconButton } from "@web/components/Controls";
 import { Avatar } from "@web/components/Person";
 import { FILTER_LABELS, job, plural } from "@web/format";
+import { useBack } from "@web/phone";
 import type { Contact, Facet, FacetKey, Filters, Link, Overview } from "@web/types";
 import { useRead } from "@web/vault";
 import { ArrowLeft, Building2, MapPin, Search, Sparkles, Tag, UsersRound } from "lucide-react";
@@ -130,6 +131,10 @@ export function SearchBox({
   const query = text.trim();
   const panel = state.open && (asking || query);
   const close = () => change({ text: "", open: false, asking: false });
+  useBack(state.open, () => {
+    close();
+    input.current?.blur();
+  });
   const mode = (next: boolean) => {
     change({ text, open: true, asking: next });
     input.current?.focus();

@@ -59,7 +59,7 @@ export function SelectionBar({
             action: "Export",
             run: async () => {
               const result = await transfer.exportAll({ ids: chosen.map(({ id }) => id) });
-              saveFile("rolodex-contacts.json", JSON.stringify(result));
+              await saveFile("rolodex-contacts.json", JSON.stringify(result));
             },
           })
         }

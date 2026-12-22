@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use uuid::Uuid;
 
-use crate::domains::records::entities::{ExpectedRevision, MIN_CIPHERTEXT, Record};
+use crate::domains::records::entities::{ExpectedRevision, MIN_CIPHERTEXT, Record, RecordVersion};
 use crate::domains::records::repositories::RecordRepository;
 use crate::shared::errors::{DomainError, DomainResult};
 
@@ -18,7 +18,7 @@ impl RecordService {
         Self { records }
     }
 
-    pub async fn list(&self, after: Option<Uuid>) -> DomainResult<Vec<Uuid>> {
+    pub async fn list(&self, after: Option<Uuid>) -> DomainResult<Vec<RecordVersion>> {
         self.records.list(after).await
     }
 
@@ -69,7 +69,7 @@ mod tests {
 
     #[async_trait]
     impl RecordRepository for Calls {
-        async fn list(&self, _: Option<Uuid>) -> DomainResult<Vec<Uuid>> {
+        async fn list(&self, _: Option<Uuid>) -> DomainResult<Vec<RecordVersion>> {
             Ok(Vec::new())
         }
 
