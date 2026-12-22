@@ -88,6 +88,15 @@ class Storage(BaseHTTPRequestHandler):
         self.server.records[self.path] = revision + 1, body
         self.respond(204, revision=revision + 1)
 
+    def do_DELETE(self):
+        if self.headers.get("Authorization") != "Bearer " + self.server.token:
+            return self.respond(401)
+        revision = self.server.records.get(self.path, (0, None))[0]
+        if self.headers["If-Match"] != f'"{revision}"':
+            return self.respond(412)
+        del self.server.records[self.path]
+        self.respond(204)
+
 
 class Service(unittest.TestCase):
     def setUp(self):
@@ -150,6 +159,24 @@ class ClientTests(Service):
                 {"relationships": [{"type": "friend", "id": str(uuid4())}]},
             )
         self.assertEqual(self.client.get(record.id), cleared)
+
+    def test_delete_needs_an_archived_current_record(self):
+        record = self.client.create({"name": "Old", "relationships": []})
+        friend = self.client.create(
+            {"name": "Ana", "relationships": [{"type": "Friend", "id": record.id}]}
+        )
+        with self.assertRaisesRegex(RolodexError, "Archive"):
+            self.client.delete(record.id, 1)
+        archived = self.client.update(record.id, 1, {"archived": True})
+        self.assertIn("archived_on", archived.data)
+        with self.assertRaises(Conflict):
+            self.client.delete(record.id, 1)
+        self.client.delete(record.id, archived.revision)
+        with self.assertRaises(NotFound):
+            self.client.get(record.id)
+        self.assertTrue(self.client.links(friend.id)[0]["missing"])
+        links = [*friend.data["relationships"], {"type": "Friend", "name": "Bo"}]
+        self.client.update(friend.id, 1, {"relationships": links})
 
     def test_authentication(self):
         record = self.client.create({"name": "Secret"})

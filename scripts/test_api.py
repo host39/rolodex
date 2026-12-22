@@ -58,12 +58,12 @@ def server(environment):
 
 
 def exercise(port):
-    def request(status, path="", body=None, match=None, token=TOKEN):
+    def request(status, path="", body=None, match=None, token=TOKEN, method=None):
         headers = {"Authorization": f"Bearer {token}"} if token else {}
         if match is not None:
             headers["If-Match"] = match
         with closing(HTTPConnection(HOST, port, timeout=10)) as connection:
-            connection.request("GET" if body is None else "PUT", "/v1/records" + path, body, headers)
+            connection.request(method or ("GET" if body is None else "PUT"), "/v1/records" + path, body, headers)
             reply = connection.getresponse()
             assert reply.status in status, reply.status
             return reply.status, reply.getheader("ETag"), reply.read()
@@ -86,6 +86,13 @@ def exercise(port):
         results = list(pool.map(lambda item: request([204, 412], path, item, '"1"')[0], choices))
     assert sorted(results) == [204, 412]
     assert request([200], path) == (200, '"2"', choices[results.index(204)])
+    request([428], path, method="DELETE")
+    request([412], path, match='"1"', method="DELETE")
+    request([401], path, match='"2"', token=None, method="DELETE")
+    request([204], path, match='"2"', method="DELETE")
+    request([404], path)
+    request([412], path, match='"2"', method="DELETE")
+    request([204], path, data, '"0"')
     ids = [path[1:]]
     for _ in range(100):
         ids.append(str(uuid.uuid4()))

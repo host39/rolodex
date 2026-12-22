@@ -45,6 +45,15 @@ pub async fn read(pool: &PgPool, id: Uuid) -> Result<Option<(i64, Vec<u8>)>, Err
         .await
 }
 
+pub async fn delete(pool: &PgPool, id: Uuid, expected: i64) -> Result<bool, Error> {
+    let result = sqlx::query("DELETE FROM records WHERE id=$1 AND revision=$2")
+        .bind(id)
+        .bind(expected)
+        .execute(pool)
+        .await?;
+    Ok(result.rows_affected() == 1)
+}
+
 pub async fn write(
     pool: &PgPool,
     id: Uuid,

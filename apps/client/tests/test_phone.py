@@ -144,6 +144,21 @@ class PhoneTests(unittest.TestCase):
         self.assertEqual(self.server.writes, 5)
         self.assertEqual(self.server.cards, {"/owner/book/unrelated.vcf": b"Existing"})
 
+    def test_deleted_contact_leaves_the_phone(self):
+        self.publish()
+        others = [Record("11111111-1111-4111-8111-111111111111", 1, {"name": "Kim"})]
+        self.assertEqual(sync([], self.state, source="test")["removed"], 0)
+        path = self.server.requests[-1]
+        card = self.server.cards[path]
+        self.server.cards[path] = b"Edited on the phone"
+        with self.assertRaisesRegex(RolodexError, "conflict"):
+            sync(others, self.state, source="test")
+        self.server.cards[path] = card
+        self.assertEqual(sync(others, self.state, source="test")["removed"], 1)
+        self.assertEqual(self.server.cards, {"/owner/book/unrelated.vcf": b"Existing"})
+        sync(others, self.state, source="test")
+        self.assertEqual(self.server.writes, 2)
+
     def test_remote_edit_and_race(self):
         self.publish()
         path = self.server.requests[-1]

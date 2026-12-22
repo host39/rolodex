@@ -8,6 +8,7 @@ from .client import VAULT_ID
 from .interchange import read_csv, read_vcards
 from .model import (
     MAX_BYTES,
+    Record,
     RolodexError,
     check_id,
     encode,
@@ -59,6 +60,28 @@ def export_json(records, *, confirmed=False):
     check_links(links)
     output.write(b"]}")
     return output.getvalue().decode()
+
+
+def select(client, identifiers):
+    """Read chosen contacts. Links leaving the selection keep only the person's name."""
+    require(
+        isinstance(identifiers, list)
+        and 1 <= len(identifiers) <= MAX_CONTACTS
+        and all(isinstance(identifier, str) for identifier in identifiers),
+        "Choose 1 to 1000 contacts",
+    )
+    chosen = set(identifiers)
+    for identifier in sorted(chosen):
+        record = client.get(identifier)
+        links = []
+        for link in client.resolve(record.data.get("relationships", [])):
+            if "id" not in link:
+                links.append(link)
+            elif link["id"] in chosen:
+                links.append({"type": link["type"], "id": link["id"]})
+            elif "name" in link:
+                links.append({"type": link["type"], "name": link["name"]})
+        yield Record(record.id, record.revision, record.data | {"relationships": links})
 
 
 def parse_batch(text):

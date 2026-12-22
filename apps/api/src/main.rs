@@ -118,6 +118,22 @@ async fn write(
         .into_response())
 }
 
+async fn remove(
+    State(vault): State<Vault>,
+    Path(id): Path<Uuid>,
+    headers: HeaderMap,
+) -> Result<StatusCode, StatusCode> {
+    let expected = revision(&headers)?;
+    if database::delete(&vault.pool, id, expected)
+        .await
+        .map_err(unavailable)?
+    {
+        Ok(StatusCode::NO_CONTENT)
+    } else {
+        Err(StatusCode::PRECONDITION_FAILED)
+    }
+}
+
 async fn ready(State(vault): State<Vault>) -> Result<StatusCode, StatusCode> {
     database::ready(&vault.pool).await.map_err(unavailable)?;
     Ok(StatusCode::OK)
@@ -174,7 +190,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
     let app = Router::new()
         .route("/v1/records", get(list))
-        .route("/v1/records/{id}", get(read).put(write))
+        .route("/v1/records/{id}", get(read).put(write).delete(remove))
         .layer(DefaultBodyLimit::max(16 * 1024 * 1024))
         .route_layer(middleware::from_fn_with_state(vault.clone(), authorize))
         .route("/ready", get(ready))

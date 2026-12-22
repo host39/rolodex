@@ -50,8 +50,11 @@ class Filters:
                     in ("met", "employer", "relationship", "tag", "city", "hasCustom"),
                     "Unknown filter",
                 )
-                check_text(value)
-                value = value.strip().casefold()
+                choices = value if isinstance(value, list) else [value]
+                require(1 <= len(choices) <= 100, "Choose 1 to 100 filter values")
+                for choice in choices:
+                    check_text(choice)
+                value = {choice.strip().casefold() for choice in choices}
             self.criteria[key] = value
 
     def matches(self, data):
@@ -74,20 +77,62 @@ class Filters:
             )
         if key == "hasCustom":
             return any(
-                label.strip().casefold() == value for label in data.get("custom", {})
+                label.strip().casefold() in value for label in data.get("custom", {})
             )
         if key == "city":
             return any(
-                label.strip().casefold() == "city" and value in content.casefold()
+                label.strip().casefold() == "city"
+                and any(choice in content.casefold() for choice in value)
                 for label, content in data.get("custom", {}).items()
             )
         if key == "relationship":
             return any(
-                link["type"].strip().casefold() == value
+                link["type"].strip().casefold() in value
                 for link in data.get("relationships", [])
             )
         if key == "tag":
-            return any(tag.strip().casefold() == value for tag in data.get("tags", []))
+            return any(tag.strip().casefold() in value for tag in data.get("tags", []))
         if key == "employer":
-            return value in data.get("employer", "").casefold()
-        return data.get("met", "").strip().casefold() == value
+            employer = data.get("employer", "").casefold()
+            return any(choice in employer for choice in value)
+        return data.get("met", "").strip().casefold() in value
+
+
+def facets(records):
+    """Count the values each text filter can take, most used first."""
+    found = {
+        key: {}
+        for key in ("met", "tag", "relationship", "employer", "city", "hasCustom")
+    }
+    for record in records:
+        data = record.data
+        custom = data.get("custom", {})
+        values = {
+            "met": [data.get("met", "")],
+            "tag": data.get("tags", []),
+            "relationship": [link["type"] for link in data.get("relationships", [])],
+            "employer": [data.get("employer", "")],
+            "city": [
+                content
+                for label, content in custom.items()
+                if label.strip().casefold() == "city"
+            ],
+            "hasCustom": list(custom),
+        }
+        for key, texts in values.items():
+            # A contact counts once per value, under the first spelling seen.
+            for text in {
+                text.strip().casefold(): text.strip() for text in texts
+            }.values():
+                if text:
+                    entry = found[key].setdefault(
+                        text.casefold(), {"value": text, "count": 0}
+                    )
+                    entry["count"] += 1
+    return {
+        key: sorted(
+            entries.values(),
+            key=lambda item: (-item["count"], item["value"].casefold()),
+        )
+        for key, entries in found.items()
+    }

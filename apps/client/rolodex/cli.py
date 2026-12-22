@@ -38,6 +38,9 @@ def execute(arguments):
                     {"archived": arguments.command == "archive"},
                 )
             )
+        case "delete":
+            client.delete(arguments.id, arguments.revision)
+            return {"id": arguments.id, "deleted": True}
         case "show":
             record = client.get(arguments.id)
             return {"id": record.id, "revision": record.revision, "data": record.data}
@@ -55,10 +58,10 @@ def main(argv=None):
     )
     search.add_argument("query", nargs="?", default="")
     search.add_argument("--archived", action="store_true")
-    for command in ("show", "links", "update", "archive", "restore"):
+    for command in ("show", "links", "update", "archive", "restore", "delete"):
         operation = commands.add_parser(command)
         operation.add_argument("id")
-        if command in ("update", "archive", "restore"):
+        if command in ("update", "archive", "restore", "delete"):
             operation.add_argument("revision", type=int)
     arguments = parser.parse_args(argv)
     try:

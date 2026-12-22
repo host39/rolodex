@@ -4,6 +4,7 @@ import hashlib
 import os
 import re
 import stat
+from datetime import date
 from http.client import HTTPConnection, HTTPException, HTTPSConnection
 from pathlib import Path
 from uuid import uuid4
@@ -116,20 +117,19 @@ class Client:
         self._token = token
         self._cipher = AESGCM(key)
 
-    def _request(self, suffix, payload=None, expected=None, limit=MAX_BYTES):
+    def _request(
+        self, suffix, payload=None, expected=None, limit=MAX_BYTES, method="GET"
+    ):
         headers = {"Authorization": "Bearer " + self._token}
+        if expected is not None:
+            headers["If-Match"] = f'"{expected}"'
         if payload is not None:
-            headers.update(
-                {
-                    "Content-Type": "application/octet-stream",
-                    "If-Match": f'"{expected}"',
-                }
-            )
+            headers["Content-Type"] = "application/octet-stream"
         transport = HTTPSConnection if self._parts.scheme == "https" else HTTPConnection
         connection = transport(self._parts.hostname, self._parts.port, timeout=20)
         try:
             connection.request(
-                "GET" if payload is None else "PUT",
+                method,
                 "/v1/records" + suffix,
                 payload,
                 headers,
@@ -140,7 +140,7 @@ class Client:
                 if response.status == 404:
                     raise NotFound("Record not found")
                 require(
-                    response.status == (200 if payload is None else 204),
+                    response.status == (200 if method == "GET" else 204),
                     f"Service returned HTTP {response.status}",
                 )
                 body = response.read(limit + 1)
@@ -185,7 +185,7 @@ class Client:
             + nonce
             + self._cipher.encrypt(nonce, body, associated(identifier, revision))
         )
-        tag, _ = self._request("/" + identifier, envelope, expected)
+        tag, _ = self._request("/" + identifier, envelope, expected, method="PUT")
         require(
             tag == f'"{revision}"', "Unexpected revision after write. Check the record."
         )
@@ -227,21 +227,46 @@ class Client:
         for key, value in changes.items():
             if value is None and key in OPTIONAL_FIELDS:
                 data.pop(key, None)
+        if "archived" in changes and "archived_on" not in changes:
+            data.pop("archived_on", None)
+            if data.get("archived"):
+                data["archived_on"] = (
+                    record.data.get("archived_on") or date.today().isoformat()
+                )
         validate(data)
-        if "relationships" in changes:
-            self._check_links(identifier, data.get("relationships", []))
+        # A saved link can outlive its target, so only new links need one.
+        saved = record.data.get("relationships", [])
+        self._check_links(
+            identifier,
+            [link for link in data.get("relationships", []) if link not in saved],
+        )
         return self._save(identifier, revision, data)
 
+    def delete(self, identifier: str, revision: int):
+        """Remove an archived record for good. The service keeps no copy."""
+        require(type(revision) is int and revision > 0, "Expected a positive revision")
+        record = self.get(identifier)
+        if record.revision != revision:
+            raise Conflict()
+        require(
+            record.data.get("archived", False), "Archive the contact before deleting it"
+        )
+        self._request("/" + identifier, expected=revision, method="DELETE")
+
     def links(self, identifier: str) -> list[dict]:
-        links = []
-        for link in self.get(identifier).data.get("relationships", []):
+        return self.resolve(self.get(identifier).data.get("relationships", []))
+
+    def resolve(self, links: list[dict]) -> list[dict]:
+        """Add the current name to each link that points at a record."""
+        resolved = []
+        for link in links:
             if "id" in link:
                 try:
                     link = {**link, "name": self.get(link["id"]).data["name"]}
                 except NotFound:
                     link = {**link, "missing": True}
-            links.append(link)
-        return links
+            resolved.append(link)
+        return resolved
 
     def records(self):
         """Stream all records, including archived entries, one page at a time."""
