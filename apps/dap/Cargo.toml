@@ -17,3 +17,12 @@ tauri = { version = "2.13.0", default-features = false, features = ["wry"] }
 
 [lints.rust]
 unsafe_code = "forbid"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+allow_attributes = "deny"
+cognitive_complexity = "warn"
+dbg_macro = "deny"
+print_stderr = "deny"
+print_stdout = "deny"
+todo = "warn"
