@@ -159,6 +159,9 @@ class PhoneTests(Service):
             key.write(self.key)
             key.flush()
             adb("push", key.name, f"/sdcard/Download/{KEY_FILE}")
+        # The file picker lists what the media index knows.
+        volume = ("--method", "scan_volume", "--arg", "external_primary")
+        shell("content", "call", "--uri", "content://media", *volume)
         self.addCleanup(shell, "rm", f"/sdcard/Download/{KEY_FILE}")
         adb("install", "-r", APK)
         self.addCleanup(adb, "uninstall", APP)
@@ -183,6 +186,8 @@ class PhoneTests(Service):
         fill(1, self.server.token)
         hide_keyboard()
         tap("Choose Your Key File")
+        tap("Show roots")
+        tap("Downloads")
         tap(KEY_FILE)
         see("Connect This Phone")
         tap("Connect")
