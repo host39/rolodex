@@ -54,7 +54,7 @@ test("the app signs in, works offline, opens with the screen lock and forgets", 
     await app.getByRole("button", { name: "Notes and Files" }).click();
     await press(app, "Download letter.txt");
     await saveDownload();
-    await expect.poll(() => shell("cat", LETTER)).toBe("Dear friend");
+    await expect.poll(() => shell("cat", LETTER, "||", "true")).toBe("Dear friend");
     shot("contact");
     back();
     await expect(dialog(app, "Charlie Lake")).toHaveCount(0);
