@@ -11,7 +11,7 @@ export default defineConfig({
     launchOptions: { executablePath: process.env.CHROMIUM_PATH || undefined },
   },
   webServer: {
-    command: `npm run preview -- --host 127.0.0.1 --port ${port} --strictPort`,
+    command: `pnpm preview --host 127.0.0.1 --port ${port} --strictPort`,
     url,
   },
 });
