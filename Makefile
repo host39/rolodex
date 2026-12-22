@@ -1,4 +1,4 @@
-.PHONY: help install tools wasm update update-latest setup dev dev-api dev-web run-api migrate migrations test test-server test-web audit check build clean
+.PHONY: help install tools wasm update update-latest setup dev dev-api dev-web run-api migrate migrations test test-server test-web audit native-check check apk build clean
 
 .DEFAULT_GOAL := help
 
@@ -24,6 +24,8 @@ help:
 	@echo "  test           Rust tests without a database"
 	@echo "  test-server    Rust tests that need Postgres"
 	@echo "  test-web       Browser tests against a real server (needs Postgres, psql and a Playwright browser)"
+	@echo "  native-check   Format, lint and test the installed apps (their own workspace, packages/native)"
+	@echo "  apk            Build the Android app (needs the Android SDK and NDK, apps/apk/README.md)"
 	@echo "  audit          Dependency advisories, licenses, and sources (needs cargo-deny and the network)"
 	@echo "  check          Format, lint, type-check, build the web app, run tests without a database, and check boundaries"
 	@echo "  build          Release server + production web bundle"
@@ -83,6 +85,18 @@ test-web: wasm
 	pnpm --filter @rolodex/web build
 	$(WITH_API_ENV) pnpm test
 
+NATIVE := --manifest-path packages/native/Cargo.toml
+
+native-check:
+	mkdir -p apps/web/dist
+	cargo fmt $(NATIVE) --all --check
+	cargo clippy $(NATIVE) --workspace --all-targets -- -D warnings
+	cargo test $(NATIVE) --workspace
+
+apk: wasm
+	pnpm --filter @rolodex/web build
+	pnpm --filter @rolodex/apk tauri android build --apk --target aarch64
+
 check: wasm
 	cargo fmt --all
 	pnpm check:fix:all
@@ -98,6 +112,7 @@ check: wasm
 audit:
 	@command -v cargo-deny >/dev/null || (echo "Install cargo-deny first: cargo install --locked cargo-deny" && false)
 	cargo deny --all-features check
+	cd packages/native && cargo deny --all-features check
 	pnpm audit --prod
 
 build: wasm

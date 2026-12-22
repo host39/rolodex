@@ -1,0 +1,71 @@
+[package]
+name = "rolodex-native"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+description = "What the installed apps give the web app: the network, the secret store, files and links"
+
+# The apps' own workspace (`packages/native/README.md`): they need the Android NDK or WebKitGTK,
+# which the server and the web build do not. One lock file keeps `tauri` in step across the apps.
+[workspace]
+resolver = "3"
+members = [".", "../../apps/apk"]
+
+[workspace.package]
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.94"
+publish = false
+license = "PolyForm-Noncommercial-1.0.0"
+
+[workspace.dependencies]
+rolodex-native = { path = "." }
+
+base64 = "0.22.1"
+reqwest = { version = "0.13.5", default-features = false, features = ["http2", "rustls"] }
+# The provider behind reqwest, with the hybrid post-quantum key exchange X25519MLKEM768 first.
+rustls = { version = "0.23.46", default-features = false, features = [
+  "aws_lc_rs",
+  "prefer-post-quantum",
+  "std",
+] }
+serde = { version = "1.0.228", features = ["derive"] }
+tauri = "2.13.0"
+tauri-build = "2.8.0"
+tokio = { version = "1.48.0", features = ["io-util", "macros", "net", "rt", "sync"] }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+allow_attributes = "deny"
+dbg_macro = "deny"
+print_stderr = "deny"
+print_stdout = "deny"
+
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "s"
+panic = "abort"
+strip = true
+
+[dependencies]
+base64.workspace = true
+reqwest.workspace = true
+rustls.workspace = true
+serde.workspace = true
+tauri.workspace = true
+tokio.workspace = true
+
+[lints]
+workspace = true

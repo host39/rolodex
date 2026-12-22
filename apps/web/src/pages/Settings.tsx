@@ -1,3 +1,4 @@
+import { keys } from "@web/api";
 import { Failure, IconButton, Segmented, Toggle } from "@web/components/Controls";
 import { Dialog } from "@web/components/Dialog";
 import type { Question } from "@web/dialogs/Confirm";
@@ -12,6 +13,7 @@ import {
   THEMES,
   VIEWS,
 } from "@web/preferences";
+import { inApp, onAndroid, secretStore } from "@web/shell";
 import type { Changes, Contact } from "@web/types";
 import { message, type Vault } from "@web/vault";
 import { ArrowLeft, Check, Pencil } from "lucide-react";
@@ -353,6 +355,30 @@ function LockAfter({ preferences, set }: { preferences: Preferences; set: SetPre
   );
 }
 
+/** Whether an installed app opens without a password. */
+function KeepUnlocked() {
+  const [on, setOn] = useState(secretStore.isUsed);
+  async function toggle(next: boolean) {
+    if (next) await keys.keepUnlocked(true);
+    else await secretStore.forget(true);
+    setOn(secretStore.isUsed());
+  }
+  return (
+    <Toggle
+      label={
+        onAndroid ? "Unlock With Fingerprint or Screen Lock" : "Stay Unlocked on This Computer"
+      }
+      description={
+        onAndroid
+          ? "The Phone's Secure Hardware Protects the Key. Needs a Screen Lock."
+          : "The Key Is Kept in the Password Store of This Computer Until You Lock Rolodex"
+      }
+      value={on}
+      toggle={toggle}
+    />
+  );
+}
+
 function Assistant() {
   return (
     <Setting
@@ -411,6 +437,7 @@ export function Settings({
           {section === "Account and Encryption" && (
             <Account {...{ ask, askSignOut }}>
               <LockAfter {...{ preferences, set }} />
+              {inApp && <KeepUnlocked />}
             </Account>
           )}
           {section === "People" && <People ask={ask} />}

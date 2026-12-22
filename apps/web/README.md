@@ -7,6 +7,7 @@ The web app that the server delivers. It downloads encrypted contacts, opens the
 - The key and the open contacts are only in memory. Locking, reloading or closing the tab forgets them.
 - An encrypted copy of the contacts is in IndexedDB, so that the next visit only asks for changes. Signing out deletes it.
 - The session belongs to one tab and ends with it.
+- In an [installed app](../../packages/native/README.md) the secret store of the system holds the session and the key.
 - Theme, accent, columns, sorting and the pairs marked as different people stay in this browser. They hold no contact details, only ids.
 
 [Encryption and sync](../../docs/sync.md) has the rest, including why a page is only as trustworthy as its server.

@@ -3,7 +3,8 @@ import { Failure, Tabs, Toggle } from "@web/components/Controls";
 import { Dialog } from "@web/components/Dialog";
 import { DropFile } from "@web/components/DropFile";
 import { plural } from "@web/format";
-import { readText, saveFile } from "@web/media";
+import { readText } from "@web/media";
+import { saveFile } from "@web/shell";
 import type { ImportPreview } from "@web/types";
 import { message } from "@web/vault";
 import { ContactRound, FileJson, List } from "lucide-react";
@@ -71,7 +72,7 @@ export function Transfer({ close, refresh }: { close: () => void; refresh: () =>
   const save = () =>
     run(async () => {
       const content = await transfer.export(archivedOnly ? "archived" : "all");
-      saveFile("rolodex-contacts.json", content);
+      await saveFile("rolodex-contacts.json", content);
       setConfirming(false);
     });
 

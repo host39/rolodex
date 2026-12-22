@@ -5,7 +5,7 @@ import { useStep } from "@web/components/Form";
 import { Avatar, ContactActions, Labels, StarButton } from "@web/components/Person";
 import { RelationshipGraph } from "@web/contacts/RelationshipGraph";
 import { entryKey, firstName, job, longDate, possessive } from "@web/format";
-import { saveFile } from "@web/media";
+import { saveFile } from "@web/shell";
 import type { Changes, Contact, Link } from "@web/types";
 import {
   Archive,
@@ -222,9 +222,7 @@ function NotesAndFiles({ contact }: { contact: Contact }) {
           className="menu-item"
           aria-label={`Download ${file.name}`}
           disabled={busy}
-          onClick={() =>
-            run(async () => saveFile(file.name, (await files.read(file.id)) as BlobPart))
-          }
+          onClick={() => run(async () => saveFile(file.name, await files.read(file.id)))}
         >
           <Paperclip />
           <span className="grow">{file.name}</span>
