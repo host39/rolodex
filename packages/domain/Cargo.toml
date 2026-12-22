@@ -1,0 +1,23 @@
+[package]
+name = "rolodex-domain"
+description = "The rules for contacts: validation, search, links, duplicates and exchange. No IO."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+base64 = { workspace = true }
+caseless = { workspace = true }
+csv = { workspace = true }
+indexmap = { workspace = true }
+jiff = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+url = { workspace = true }
+uuid = { workspace = true }
+
+[lints]
+workspace = true

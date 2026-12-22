@@ -1,0 +1,578 @@
+//! The rules, tested the way a client uses them.
+
+use std::collections::HashMap;
+
+use jiff::ToSpan;
+use jiff::civil::{Date, date};
+use rolodex_domain::{
+    Book, Changes, Contact, ContactError, Entry, Filters, Link, MergePlan, Selection, StoredFile,
+    Write, connect, duplicates, export_contact, facets, merge, parse_import, plan_merge, select,
+    upcoming_dates,
+};
+use serde_json::{Value, json};
+use uuid::Uuid;
+
+const TODAY: Date = date(2025, 6, 15);
+
+fn id(number: u128) -> Uuid {
+    Uuid::from_u128(number)
+}
+
+fn fields(value: Value) -> Changes {
+    serde_json::from_value(value).expect("an object")
+}
+
+fn contact(value: Value) -> Contact {
+    serde_json::from_value(value).expect("a contact")
+}
+
+fn alice() -> Value {
+    json!({
+        "name": "Alice",
+        "numbers": ["+1 202 555 0101"],
+        "work": "Designer",
+        "employer": "Example Ltd",
+        "met": "Station Café",
+        "notes": "Ask about\nthe garden",
+        "phone_sync": true,
+        "dates": { "Birthday": "1980-02-29" },
+        "custom": { "City": "Oslo", "Gift Ideas": "Puzzle" },
+        "tags": ["Work"],
+        "relationships": [{ "type": "Friend", "name": "Dee" }],
+        "photos": [{ "id": id(90), "name": "a.jpg", "mime": "image/jpeg", "size": 3, "preview": id(91) }],
+        "attachments": [{ "id": id(92), "name": "memo.txt", "mime": "text/plain", "size": 5 }],
+    })
+}
+
+fn store(book: &mut Book, writes: impl IntoIterator<Item = Write>) {
+    for write in writes {
+        match write.contact {
+            Some(contact) => book.insert(
+                write.id,
+                Entry {
+                    revision: write.revision + 1,
+                    contact,
+                },
+            ),
+            None => book.remove(write.id),
+        }
+    }
+}
+
+fn book(contacts: impl IntoIterator<Item = Value>) -> Book {
+    let mut book = Book::default();
+    for (index, value) in contacts.into_iter().enumerate() {
+        let write = book
+            .create(id(index as u128 + 1), fields(value))
+            .expect("a valid contact");
+        store(&mut book, [write]);
+    }
+    book
+}
+
+fn find(book: &Book, filters: Value) -> Vec<String> {
+    let filters: Filters = serde_json::from_value(filters).expect("filters");
+    let found = book.search(&filters, TODAY, 30).expect("a search");
+    found
+        .iter()
+        .map(|(_, entry)| entry.contact.name.clone())
+        .collect()
+}
+
+#[test]
+fn upcoming_dates_come_back_every_year() {
+    let today = date(2024, 12, 20);
+    let person = contact(json!({ "name": "A", "dates": {
+        "Birthday": "1990-01-03",
+        "Work anniversary": "2020-12-20",
+        "Meeting": "2025-01-19",
+        "Old Meeting": "2010-01-01",
+        "Later": "2025-01-20",
+        "Future birthday": "2026-01-11",
+    }}));
+    let found = upcoming_dates(&person, today, 30).expect("dates");
+    let found: Vec<_> = found
+        .iter()
+        .map(|item| (item.label.as_str(), item.date, item.years))
+        .collect();
+    assert_eq!(
+        found,
+        [
+            ("Work anniversary", date(2024, 12, 20), 4),
+            ("Birthday", date(2025, 1, 3), 35),
+            ("Meeting", date(2025, 1, 19), 0),
+        ]
+    );
+    assert!(upcoming_dates(&person, today, 0).is_err());
+    assert!(upcoming_dates(&person, today, 367).is_err());
+
+    let leap = contact(json!({ "name": "A", "dates": { "birthday": "1980-02-29" } }));
+    for (today, expected) in [
+        (date(2025, 2, 20), date(2025, 2, 28)),
+        (date(2024, 2, 20), date(2024, 2, 29)),
+    ] {
+        assert_eq!(
+            upcoming_dates(&leap, today, 30).expect("dates")[0].date,
+            expected
+        );
+    }
+}
+
+#[test]
+fn filters_narrow_together() {
+    let mut everything = alice();
+    everything["starred"] = json!(true);
+    let mut book = book([everything, json!({ "name": "Other" })]);
+    let filters = json!({
+        "starred": true, "met": ["station café"], "tag": ["work", "none"], "employer": ["example"],
+        "relationship": ["friend"], "phone_sync": true, "hasPhoto": true, "city": ["osl"],
+        "birthdayMonth": 2, "hasCustom": ["gift ideas"],
+    });
+    assert_eq!(find(&book, filters.clone()), ["Alice"]);
+    for (key, value) in filters.as_object().expect("filters") {
+        assert_eq!(find(&book, json!({ key: value })), ["Alice"], "{key}");
+    }
+    assert_eq!(
+        find(
+            &book,
+            json!({ "starred": false, "phone_sync": false, "hasPhoto": false })
+        ),
+        ["Other"]
+    );
+    assert!(find(&book, json!({ "starred": true, "tag": ["Other"] })).is_empty());
+
+    let archived = book
+        .update(id(1), 1, fields(json!({ "archived": true })), TODAY)
+        .expect("archived");
+    store(&mut book, [archived]);
+    assert!(find(&book, filters.clone()).is_empty());
+    let mut with_archive = filters;
+    with_archive["archived"] = json!(true);
+    assert_eq!(find(&book, with_archive), ["Alice"]);
+
+    for refused in [
+        json!({ "tag": [" "] }),
+        json!({ "birthdayMonth": 13 }),
+        json!({ "q": "x".repeat(513) }),
+    ] {
+        let filters: Filters = serde_json::from_value(refused).expect("filters");
+        assert!(book.search(&filters, TODAY, 30).is_err());
+    }
+    assert!(serde_json::from_value::<Filters>(json!({ "other": true })).is_err());
+}
+
+#[test]
+fn upcoming_looks_as_far_as_asked() {
+    let soon = TODAY.saturating_add(40.days());
+    let book = book([
+        json!({ "name": "Event", "dates": { "Meeting": soon } }),
+        json!({ "name": "Nobody" }),
+    ]);
+    assert!(find(&book, json!({ "upcoming": true })).is_empty());
+    assert_eq!(find(&book, json!({ "upcoming": false })).len(), 2);
+    let filters: Filters = serde_json::from_value(json!({ "upcoming": true })).expect("filters");
+    assert_eq!(book.search(&filters, TODAY, 90).expect("found").len(), 1);
+}
+
+#[test]
+fn search_looks_everywhere() {
+    let book = book([alice(), json!({ "name": "straße" })]);
+    for query in [
+        "ALICE oslo",
+        "2025550101",
+        "café",
+        "1980-02",
+        "memo.txt",
+        "dee friend",
+        "garden",
+        "",
+    ] {
+        assert!(
+            find(&book, json!({ "q": query })).contains(&"Alice".to_owned()),
+            "{query}"
+        );
+    }
+    assert_eq!(find(&book, json!({ "q": "STRASSE" })), ["straße"]);
+    assert!(find(&book, json!({ "q": "alice nowhere" })).is_empty());
+}
+
+#[test]
+fn facets_count_each_contact_once() {
+    let book = book([
+        json!({ "name": "A", "tags": ["Work", "work "], "custom": { "city": "Oslo" } }),
+        json!({ "name": "B", "tags": ["WORK", "Art"] }),
+    ]);
+    let found = facets(book.entries().map(|(_, entry)| &entry.contact));
+    let tags: Vec<_> = found
+        .tag
+        .iter()
+        .map(|facet| (facet.value.as_str(), facet.count))
+        .collect();
+    assert_eq!(tags, [("Work", 2), ("Art", 1)]);
+    assert_eq!(found.city[0].value, "Oslo");
+}
+
+#[test]
+fn refuses_contacts_that_are_not_valid() {
+    let book = book([]);
+    let file =
+        |mime: &str, size: u64| json!([{ "id": id(1), "name": "a", "mime": mime, "size": size }]);
+    for refused in [
+        json!({}),
+        json!({ "name": " " }),
+        json!({ "name": "A\u{0}" }),
+        json!({ "name": "A\u{202E}B" }),
+        json!({ "name": "A\nB" }),
+        json!({ "name": "A", "other": 1 }),
+        json!({ "name": "A", "starred": 1 }),
+        json!({ "name": "A", "dates": { "Birthday": "1980-02-30" } }),
+        json!({ "name": "A", "numbers": ["call me"] }),
+        json!({ "name": "A", "numbers": ["()"] }),
+        json!({ "name": "A", "profiles": ["http://example.org"] }),
+        json!({ "name": "A", "profiles": ["https://me:secret@example.org"] }),
+        json!({ "name": "A", "relationships": [{ "type": "friend" }] }),
+        json!({ "name": "A", "relationships": [{ "type": "friend", "id": id(7) }] }),
+        json!({ "name": "A", "relationships": [{ "type": "friend", "id": id(5) }] }),
+        json!({ "name": "A", "tags": vec!["x"; 101] }),
+        json!({ "name": "A", "photos": file("image/gif", 5) }),
+        json!({ "name": "A", "attachments": file("text/plain", 0) }),
+        json!({ "name": "A", "attachments": file("nothing", 5) }),
+        json!({ "name": "A", "attachments": [{ "id": id(1), "name": "../a", "mime": "a/b", "size": 5 }] }),
+    ] {
+        assert!(
+            book.create(id(5), fields(refused.clone())).is_err(),
+            "{refused}"
+        );
+    }
+    for accepted in ["👩‍👩‍👧 Family", "می‌خواهم", "O'Brien"] {
+        assert!(
+            book.create(id(5), fields(json!({ "name": accepted })))
+                .is_ok()
+        );
+    }
+}
+
+#[test]
+fn updates_check_the_revision_and_keep_the_rest() {
+    let mut book = book([alice(), json!({ "name": "Bo" })]);
+    let change = |value: Value| book.update(id(1), 1, fields(value), TODAY);
+    assert_eq!(
+        book.update(id(1), 2, fields(json!({ "name": "B" })), TODAY),
+        Err(ContactError::Stale)
+    );
+    assert_eq!(
+        book.update(id(9), 1, fields(json!({ "name": "B" })), TODAY),
+        Err(ContactError::Missing)
+    );
+    assert!(change(json!({})).is_err());
+    assert!(change(json!({ "name": null })).is_err());
+    assert!(change(json!({ "relationships": [{ "type": "x", "id": id(1) }] })).is_err());
+    let saved =
+        change(json!({ "notes": null, "relationships": [{ "type": "Friend", "id": id(2) }] }))
+            .expect("saved")
+            .contact
+            .expect("a contact");
+    assert_eq!(
+        (saved.notes, saved.met.as_deref()),
+        (None, Some("Station Café"))
+    );
+
+    assert!(book.delete(id(1), 1).is_err());
+    let archived = change(json!({ "archived": true })).expect("archived");
+    let date = |write: &Write| {
+        write
+            .contact
+            .as_ref()
+            .and_then(|contact| contact.archived_on)
+    };
+    assert_eq!(date(&archived), Some(TODAY));
+    store(&mut book, [archived]);
+    let restored = book
+        .update(id(1), 2, fields(json!({ "archived": false })), TODAY)
+        .expect("restored");
+    assert_eq!(date(&restored), None);
+    assert_eq!(book.delete(id(1), 2).expect("deleted").contact, None);
+}
+
+#[test]
+fn a_link_can_outlive_its_contact() {
+    let mut book = book([
+        json!({ "name": "Ana" }),
+        json!({ "name": "Bo", "relationships": [{ "type": "Friend", "id": id(1) }] }),
+    ]);
+    book.remove(id(1));
+    assert!(
+        book.update(id(2), 1, fields(json!({ "notes": "Hi" })), TODAY)
+            .is_ok()
+    );
+    assert_eq!(
+        connect(book.entries())[&id(2)][0].name,
+        "Unavailable Contact"
+    );
+}
+
+#[test]
+fn relationships_show_on_both_sides() {
+    let mut book = book([
+        json!({ "name": "Ana", "relationships": [{ "type": "Parent", "name": "Kim" }] }),
+        json!({ "name": "Bo", "relationships": [
+            { "type": "Parent", "id": id(1) }, { "type": "Landlord", "id": id(1) },
+        ] }),
+    ]);
+    let links = connect(book.entries());
+    let shown = |links: &[rolodex_domain::Connection]| -> Vec<(String, String)> {
+        links
+            .iter()
+            .map(|link| (link.kind.clone(), link.label.clone()))
+            .collect()
+    };
+    let pair = |kind: &str, label: &str| (kind.to_owned(), label.to_owned());
+    assert_eq!(
+        shown(&links[&id(1)]),
+        [
+            pair("Parent", "Child of Kim"),
+            pair("Child", "Parent of Bo"),
+            pair("Landlord of Bo", "Landlord of Bo"),
+        ]
+    );
+    assert_eq!(
+        shown(&links[&id(2)]),
+        [
+            pair("Parent", "Child of Ana"),
+            pair("Landlord", "Landlord: Ana")
+        ]
+    );
+    // Stored on both, shown once.
+    let both = book
+        .update(
+            id(1),
+            1,
+            fields(json!({ "relationships": [{ "type": "child", "id": id(2) }] })),
+            TODAY,
+        )
+        .expect("saved");
+    store(&mut book, [both]);
+    assert_eq!(connect(book.entries())[&id(1)].len(), 2);
+}
+
+fn pair_to_merge() -> Book {
+    book([
+        json!({
+            "name": "Alice", "numbers": ["+1 202 555 0101"],
+            "custom": { "Email": "one@example.org" }, "tags": ["Friends"],
+        }),
+        json!({
+            "name": "Al", "numbers": ["+12025550101"], "met": "Here",
+            "custom": { "Email": "ONE@example.org", "City": "Berlin" },
+            "tags": ["Friends", "Work"], "phone_sync": true,
+            "relationships": [{ "type": "friend", "id": id(1) }],
+            "photos": [{ "id": id(90), "name": "a.jpg", "mime": "image/jpeg", "size": 3 }],
+        }),
+        json!({ "name": "Cy", "relationships": [
+            { "type": "friend", "id": id(1) }, { "type": "friend", "id": id(2) },
+        ] }),
+        json!({ "name": "alice", "archived": true }),
+    ])
+}
+
+#[test]
+fn duplicates_name_their_reasons() {
+    let found = duplicates(&pair_to_merge());
+    assert_eq!(found.len(), 1);
+    assert_eq!((found[0].left, found[0].right), (id(1), id(2)));
+    assert_eq!(found[0].reasons, ["Same Email", "Same Phone Number"]);
+}
+
+#[test]
+fn merging_moves_everything_to_the_first() {
+    let mut book = pair_to_merge();
+    let MergePlan { merged, conflicts } = plan_merge(&book, id(1), id(2)).expect("a plan");
+    assert_eq!(conflicts, ["name", "custom.Email"]);
+    assert_eq!(merged.met.as_deref(), Some("Here"));
+    assert_eq!(merged.tags, ["Friends", "Work"]);
+    assert_eq!(merged.numbers.len(), 1);
+    assert_eq!(merged.custom["City"], "Berlin");
+    assert!(!merged.phone_sync && merged.relationships.is_empty());
+    for refused in [(id(1), id(1)), (id(1), id(4))] {
+        assert!(plan_merge(&book, refused.0, refused.1).is_err());
+    }
+
+    assert_eq!(
+        merge(&book, (id(1), 1), (id(2), 7), TODAY),
+        Err(ContactError::Stale)
+    );
+    let writes = merge(&book, (id(1), 1), (id(2), 1), TODAY).expect("merged");
+    assert_eq!(writes.len(), 3);
+    store(&mut book, writes);
+    let friends = &book.get(id(3)).expect("Cy").contact.relationships;
+    assert_eq!(friends, &[Link::to("friend", id(1))]);
+    let second = &book.get(id(2)).expect("Al").contact;
+    assert_eq!((second.archived, second.archived_on), (true, Some(TODAY)));
+    // Both keep the photo until one of them is deleted.
+    assert_eq!(
+        book.get(id(1)).expect("Alice").contact.photos,
+        second.photos
+    );
+}
+
+fn new_ids(first: u128) -> impl FnMut() -> Uuid {
+    let mut next = first;
+    move || {
+        next += 1;
+        id(next)
+    }
+}
+
+fn import(text: &str) -> Result<rolodex_domain::Import, ContactError> {
+    parse_import(text, &mut new_ids(1000))
+}
+
+fn export(book: &Book, selection: &Selection, contents: &HashMap<Uuid, Vec<u8>>) -> String {
+    let entries: Vec<String> = select(book, selection)
+        .expect("a selection")
+        .iter()
+        .map(|(id, contact)| export_contact(*id, contact, contents).expect("an entry"))
+        .collect();
+    format!("{{\"contacts\":[{}]}}", entries.join(","))
+}
+
+#[test]
+fn an_export_comes_back_as_new_contacts() {
+    let mut first = alice();
+    first["starred"] = json!(true);
+    first["relationships"] = json!([]);
+    let mut book = book([
+        first,
+        json!({ "name": "Bo", "relationships": [{ "type": "friend", "id": id(1) }] }),
+    ]);
+    let mutual = book
+        .update(
+            id(1),
+            1,
+            fields(json!({ "relationships": [{ "type": "friend", "id": id(2) }] })),
+            TODAY,
+        )
+        .expect("saved");
+    store(&mut book, [mutual]);
+    let contents = HashMap::from([(id(90), b"jpg".to_vec()), (id(92), b"hello".to_vec())]);
+    let text = export(&book, &Selection::All, &contents);
+
+    let mut read = import(&text).expect("an import");
+    assert_eq!(read.preview().names, ["Alice", "Bo"]);
+    assert_eq!(read.preview().format, "JSON");
+    assert_eq!(read.preview().warnings.len(), 1);
+    let files = read.take_files();
+    assert_eq!(
+        files
+            .iter()
+            .map(|file| (file.is_photo, file.content.as_slice()))
+            .collect::<Vec<_>>(),
+        [(true, &b"jpg"[..]), (false, &b"hello"[..])]
+    );
+    let writes = read.into_writes(&HashMap::from([(files[0].id, id(7))]));
+    let [one, two] = &writes[..] else {
+        panic!("two contacts")
+    };
+    let (first, second) = (
+        one.contact.as_ref().expect("Alice"),
+        two.contact.as_ref().expect("Bo"),
+    );
+    assert!(first.starred && !first.phone_sync);
+    assert_eq!(first.relationships, [Link::to("friend", two.id)]);
+    assert_eq!(second.relationships, [Link::to("friend", one.id)]);
+    assert_eq!(
+        first.photos,
+        [StoredFile {
+            id: files[0].id,
+            name: "a.jpg".to_owned(),
+            mime: "image/jpeg".to_owned(),
+            size: 3,
+            preview: Some(id(7)),
+        }]
+    );
+    assert!(book.get(one.id).is_err() && book.get(two.id).is_err());
+
+    // Without Alice in the file, Bo's friend is a name.
+    let alone = export(&book, &Selection::Ids(vec![id(2)]), &contents);
+    let writes = import(&alone)
+        .expect("an import")
+        .into_writes(&HashMap::new());
+    let friends = &writes[0].contact.as_ref().expect("Bo").relationships;
+    assert_eq!(friends, &[Link::named("friend", "Alice")]);
+    assert!(select(&book, &Selection::Archived).is_err());
+    assert!(
+        export_contact(
+            id(1),
+            &book.get(id(1)).expect("Alice").contact,
+            &HashMap::new()
+        )
+        .is_err()
+    );
+}
+
+#[test]
+fn reads_csv() {
+    let text = "\u{feff}Given Name,Family Name,E-mail 1 - Value,Phone 1 - Value,Company,Title,Home City,Birthday,Where Met,Notes,phone_sync\r\n\
+        Sam,Brown,sam@example.org,+12025550111,\"Books, Inc.\",Manager,Leeds,20000115,Library,Private,true\r\n";
+    let read = import(text).expect("an import");
+    assert_eq!((read.preview().format, read.preview().count), ("CSV", 1));
+    assert_eq!(read.preview().warnings.len(), 1);
+    assert_eq!(
+        read.into_writes(&HashMap::new())[0].contact,
+        Some(contact(json!({
+            "name": "Sam Brown", "numbers": ["+12025550111"], "dates": { "Birthday": "2000-01-15" },
+            "custom": { "Email": "sam@example.org", "City": "Leeds" }, "met": "Library",
+            "employer": "Books, Inc.", "work": "Manager",
+        })))
+    );
+}
+
+#[test]
+fn reads_vcards() {
+    let text = "BEGIN:VCARD\r\nVERSION:4.0\r\nFN:Park\\, Jo\r\n an\r\n\
+        item1.TEL;VALUE=uri:tel:+12025550111\r\nEMAIL:jo@example.org\r\n\
+        ORG:Library;Department\r\nTITLE:Manager\r\nBDAY:2000-01-15\r\n\
+        PHOTO:https://invalid.example.org/image.jpg\r\nNOTE:Private\r\nEND:VCARD\r\n\
+        BEGIN:VCARD\nVERSION:3.0\nFN:Leo\nEND:VCARD\n";
+    let read = import(text).expect("an import");
+    assert_eq!(read.preview().names, ["Park, Joan", "Leo"]);
+    assert_eq!(
+        read.into_writes(&HashMap::new())[0].contact,
+        Some(contact(json!({
+            "name": "Park, Joan", "numbers": ["+12025550111"], "dates": { "Birthday": "2000-01-15" },
+            "custom": { "Email": "jo@example.org" }, "employer": "Library", "work": "Manager",
+        })))
+    );
+}
+
+#[test]
+fn refuses_files_that_are_not_valid() {
+    let stranger =
+        json!({ "contacts": [{ "name": "A", "relationships": [{ "type": "x", "id": id(5) }] }] });
+    let myself = json!({ "contacts": [{ "id": id(5), "name": "A", "relationships": [{ "type": "x", "id": id(5) }] }] });
+    let twice = json!({ "contacts": [{ "id": id(5), "name": "A" }, { "id": id(5), "name": "B" }] });
+    let damaged = json!({ "contacts": [{ "name": "A", "attachments": [{ "name": "a", "mime": "a/b", "data": "?" }] }] });
+    for text in [
+        "",
+        "{}",
+        "{\"contacts\":[]}",
+        "{\"contacts\":[{\"name\":\"A\",\"name\":\"B\"}]}",
+        "{\"contacts\":[{\"name\":\"Ok\"},{\"name\":\"Bad\",\"extra\":1}]}",
+        "{\"contacts\":[{\"name\":\"A\",\"starred\":\"yes\"}]}",
+        &stranger.to_string(),
+        &myself.to_string(),
+        &twice.to_string(),
+        &damaged.to_string(),
+        "BEGIN:VCARD\nVERSION:2.1\nFN:Max\nEND:VCARD",
+        "BEGIN:VCARD\nVERSION:3.0\nFN:Max",
+        "BEGIN:VCARD\nVERSION:4.0\nFN;ENCODING=B:QQ==\nEND:VCARD",
+        "Name,Email\nMax",
+        "Name\nMax\nBad,extra",
+        "Name\n\"Broken",
+        "Email\nx@example.org",
+        &format!("Name\n{}", "X\n".repeat(1001)),
+        &format!("Name\n{}", "X".repeat(2 * 1024 * 1024)),
+    ] {
+        assert!(import(text).is_err(), "{}", &text[..text.len().min(60)]);
+    }
+}
