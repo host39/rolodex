@@ -4,6 +4,7 @@ import { Dialog } from "@web/components/Dialog";
 import type { Question } from "@web/dialogs/Confirm";
 import { Account } from "@web/pages/Account";
 import { People } from "@web/pages/People";
+import { phonebook } from "@web/phonebook";
 import {
   ACCENTS,
   COLUMNS,
@@ -15,7 +16,7 @@ import {
 } from "@web/preferences";
 import { inApp, onAndroid, secretStore } from "@web/shell";
 import type { Changes, Contact } from "@web/types";
-import { message, type Vault } from "@web/vault";
+import { message, useRead, type Vault } from "@web/vault";
 import { ArrowLeft, Check, Pencil } from "lucide-react";
 import { type ReactNode, useState } from "react";
 
@@ -295,6 +296,28 @@ function FieldsAndLabels({ vault }: { vault: Vault }) {
   );
 }
 
+function ThisPhone() {
+  const { result } = useRead(phonebook.state);
+  const [allowed, setAllowed] = useState(false);
+  async function allow() {
+    setAllowed(await phonebook.allow());
+    phonebook.update();
+  }
+  const isOn = allowed || result === "allowed";
+  return (
+    <Setting
+      name="This Phone"
+      description={isOn ? "Rolodex May Write Contacts" : "Rolodex May Not Write Contacts"}
+    >
+      {result && !isOn && (
+        <button type="button" className="button" onClick={allow}>
+          Allow
+        </button>
+      )}
+    </Setting>
+  );
+}
+
 function PhoneSync({
   vault,
   preferences,
@@ -309,7 +332,10 @@ function PhoneSync({
   const count = vault.records.filter(({ data }) => data.phone_sync).length;
   return (
     <>
-      <p>Only Contacts With Phone Sync On Reach Your Phone, So Caller ID Works Without Google.</p>
+      <p>
+        Contacts With Phone Sync On Go to the Phone's Own Contacts, So Calls and Messages Show Who
+        It Is. Other Apps With Access to Contacts Can Read Them There.
+      </p>
       {["Name", "Phone Numbers", "Best Photo"].map((name) => (
         <Setting key={name} name={name}>
           <small>Always Sent</small>
@@ -329,7 +355,11 @@ function PhoneSync({
         value={preferences.syncNewContacts}
         toggle={(on) => set("syncNewContacts", on)}
       />
-      <Setting name="Your Phone" description="The Android App Will Put These Contacts on It" />
+      {onAndroid ? (
+        <ThisPhone />
+      ) : (
+        <Setting name="Your Phone" description="The Rolodex App for Android Puts Them on It" />
+      )}
     </>
   );
 }

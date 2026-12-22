@@ -1,11 +1,11 @@
 //! What the screens show and change. The rules are in `rolodex-domain`.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 use jiff::civil::Date;
 use rolodex_domain::{
-    Changes, Connection, Contact, Duplicate, Entry, Facets, Filters, Occurrence, PAIRS, connect,
-    duplicates, facets, merge, plan_merge, read_proposal, upcoming_dates,
+    Changes, Connection, Contact, Duplicate, Entry, Facets, Filters, Occurrence, PAIRS,
+    caller_name, connect, duplicates, facets, merge, plan_merge, read_proposal, upcoming_dates,
 };
 use serde::Serialize;
 use serde_json::{Map, Value};
@@ -122,6 +122,18 @@ impl<D: Device> Client<D> {
             duplicates: duplicates(book),
             relationship_pairs: PAIRS,
         })
+    }
+
+    /// What the phone's own contacts should hold, as a JSON object by id.
+    pub fn read_caller_names(&self) -> Outcome<Value> {
+        let state = self.state.borrow();
+        state.key()?;
+        let names = state
+            .book
+            .active()
+            .filter_map(|(id, entry)| Some((id, caller_name(&entry.contact)?)));
+        serde_json::to_value(names.collect::<BTreeMap<_, _>>())
+            .map_err(|_| ClientError::NotUnderstood)
     }
 
     /// Matching contacts by name. `days` is how far a filter for coming dates looks ahead.

@@ -2,6 +2,7 @@
 //! opened contacts, the date and new ids, and it answers with what to show or what to write.
 
 mod book;
+mod caller;
 mod contact;
 mod dates;
 mod error;
@@ -14,6 +15,7 @@ mod text;
 mod transfer;
 
 pub use crate::book::{Book, Changes, Entry, Write};
+pub use crate::caller::{CallerName, caller_name};
 pub use crate::contact::{Contact, Link, MAX_FILE, MAX_FILES, PHOTO_TYPES, StoredFile};
 pub use crate::dates::{MAX_WINDOW, Occurrence, upcoming_dates};
 pub use crate::error::{ContactError, Outcome};

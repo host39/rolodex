@@ -9,7 +9,8 @@ What the installed apps give the web app that a browser does not have. Each app 
 | `save` | Puts a file where the person wants it |
 | `visit` | Opens a link in another app |
 | `paint` | Gives the bars of the phone the color of the page |
+| `allowed`, `allow`, `names`, `name`, `unname`, `clear` | The [caller names](../../apps/apk/README.md#caller-names) among the phone's own contacts |
 
-Encryption, contacts and storage stay in the page, where they run like in a browser ([`packages/client`](../client/src/lib.rs)). This package sees contacts only encrypted.
+Encryption, contacts and storage stay in the page, where they run like in a browser ([`packages/client`](../client/src/lib.rs)). This package sees contacts only encrypted. Caller names go straight to the Kotlin part of the Android app.
 
 `Cargo.toml` is also the root of the apps' own Cargo workspace, because they need WebKitGTK or the Android NDK and the server does not. `make native-check` formats, lints and tests it. On Debian and Ubuntu it needs `libwebkit2gtk-4.1-dev`.

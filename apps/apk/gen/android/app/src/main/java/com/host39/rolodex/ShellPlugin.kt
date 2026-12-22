@@ -1,5 +1,6 @@
 package com.host39.rolodex
 
+import android.Manifest
 import android.app.Activity
 import android.app.KeyguardManager
 import android.content.ActivityNotFoundException
@@ -12,9 +13,12 @@ import android.net.Uri
 import android.os.CancellationSignal
 import android.util.Base64
 import androidx.activity.result.ActivityResult
+import app.tauri.PermissionState
 import app.tauri.annotation.ActivityCallback
 import app.tauri.annotation.Command
 import app.tauri.annotation.InvokeArg
+import app.tauri.annotation.Permission
+import app.tauri.annotation.PermissionCallback
 import app.tauri.annotation.TauriPlugin
 import app.tauri.plugin.Invoke
 import app.tauri.plugin.JSArray
@@ -23,6 +27,7 @@ import app.tauri.plugin.Plugin
 import java.io.IOException
 import java.security.GeneralSecurityException
 import java.security.KeyStore
+import java.util.concurrent.Executors
 import javax.crypto.Cipher
 
 @InvokeArg
@@ -42,15 +47,40 @@ class VisitArgs {
 }
 
 @InvokeArg
+class NameArgs {
+  lateinit var id: String
+  lateinit var source: String
+  lateinit var name: String
+  var numbers: List<String> = emptyList()
+  var photo: String? = null
+}
+
+@InvokeArg
+class UnnameArgs {
+  lateinit var id: String
+}
+
+@InvokeArg
 class PaintArgs {
   lateinit var color: String
   var dark = false
 }
 
 /** Answers the page (`apps/web/src/shell.ts`). */
-@TauriPlugin
+@TauriPlugin(
+  permissions =
+    [
+      Permission(
+        strings = [Manifest.permission.READ_CONTACTS, Manifest.permission.WRITE_CONTACTS],
+        alias = "contacts",
+      )
+    ]
+)
 class ShellPlugin(private val activity: Activity) : Plugin(activity) {
   private val store = SecretStore(activity)
+  private val phoneBook = PhoneBook(activity)
+  /** Contacts are slow to write, so they never hold up the screen. */
+  private val background = Executors.newSingleThreadExecutor()
 
   /** Every authority that the phone trusts, those that its owner added included. */
   @Command
@@ -140,6 +170,54 @@ class ShellPlugin(private val activity: Activity) : Plugin(activity) {
       }
     invoke.resolve()
   }
+
+  /** Whether the app may write the phone's contacts. */
+  @Command
+  fun allowed(invoke: Invoke) {
+    val granted = getPermissionState("contacts") == PermissionState.GRANTED
+    invoke.resolve(JSObject().put("allowed", granted))
+  }
+
+  @Command fun allow(invoke: Invoke) = requestPermissionForAlias("contacts", invoke, "answered")
+
+  @PermissionCallback fun answered(invoke: Invoke) = allowed(invoke)
+
+  /** What each entry of Rolodex among the phone's contacts was written from. */
+  @Command
+  fun names(invoke: Invoke) = later(invoke) {
+    val entries = JSObject()
+    for ((id, source) in phoneBook.list()) entries.put(id, source)
+    JSObject().put("entries", entries)
+  }
+
+  @Command
+  fun name(invoke: Invoke) = later(invoke) {
+    val args = invoke.parseArgs(NameArgs::class.java)
+    val photo = args.photo?.let { Base64.decode(it, Base64.DEFAULT) }
+    phoneBook.write(args.id, args.source, args.name, args.numbers, photo)
+    JSObject()
+  }
+
+  @Command
+  fun unname(invoke: Invoke) = later(invoke) {
+    phoneBook.remove(invoke.parseArgs(UnnameArgs::class.java).id)
+    JSObject()
+  }
+
+  @Command
+  fun clear(invoke: Invoke) = later(invoke) {
+    phoneBook.clear()
+    JSObject()
+  }
+
+  private fun later(invoke: Invoke, work: () -> JSObject) =
+    background.execute {
+      try {
+        invoke.resolve(work())
+      } catch (_: Exception) {
+        invoke.reject("Cannot Reach the Contacts of This Phone")
+      }
+    }
 
   @Command
   fun paint(invoke: Invoke) {

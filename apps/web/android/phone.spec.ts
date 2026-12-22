@@ -5,15 +5,22 @@ import {
   enterPin,
   install,
   open,
+  readPhonebook,
   refusePin,
   saveDownload,
   shell,
   shot,
   stop,
+  tap,
+  whoCalls,
 } from "@android/phone";
 import { expect, type Page, test } from "@playwright/test";
 import { dialog, menu, PASSWORD, press, start } from "@tests/rolodex";
 
+const PIXEL = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+  "base64"
+);
 const LETTER = "/sdcard/Download/letter.txt";
 const contact = (page: Page, name = "Charlie Lake") =>
   page.getByRole("button", { name: `Open ${name}` });
@@ -29,6 +36,10 @@ test("the app signs in, works offline, opens with the screen lock and forgets", 
   await press(dialog(browser, "Charlie Lake"), "Edit");
   const letter = { name: "letter.txt", mimeType: "text/plain", buffer: Buffer.from("Dear friend") };
   await browser.getByLabel("Attach a File").setInputFiles(letter);
+  await press(browser, "Choose Photo");
+  const photo = { name: "harbor.png", mimeType: "image/png", buffer: PIXEL };
+  await dialog(browser, "Choose Photo").locator("input[type=file]").setInputFiles(photo);
+  await press(browser, "Use Photo");
   await press(browser, "Save");
   await expect(dialog(browser, "Charlie Lake").getByRole("button", { name: "Edit" })).toBeVisible();
   await browser.keyboard.press("Escape");
@@ -56,6 +67,23 @@ test("the app signs in, works offline, opens with the screen lock and forgets", 
     await saveDownload();
     await expect.poll(() => shell("cat", LETTER, "||", "true")).toBe("Dear friend");
     shot("contact");
+    back();
+    await expect(dialog(app, "Charlie Lake")).toHaveCount(0);
+
+    // Only who was chosen, and only what a call needs, goes to the phone's own contacts.
+    expect(whoCalls("5551111111")).not.toContain("Charlie");
+    await contact(app).click();
+    await app.getByRole("switch", { name: "Phone Sync" }).click();
+    await tap(/text="Allow"/);
+    await expect.poll(() => whoCalls("5551111111"), { timeout: 30_000 }).toContain("Charlie Lake");
+    const phonebook = readPhonebook();
+    expect(phonebook).toContain("vnd.android.cursor.item/photo");
+    for (const secret of ["Dana", "Teacher", "Example School", "charlie@example.org"])
+      expect(phonebook).not.toContain(secret);
+    await app.getByRole("switch", { name: "Phone Sync" }).click();
+    await expect.poll(() => whoCalls("5551111111")).not.toContain("Charlie");
+    await app.getByRole("switch", { name: "Phone Sync" }).click();
+    await expect.poll(() => whoCalls("5551111111")).toContain("Charlie Lake");
     back();
     await expect(dialog(app, "Charlie Lake")).toHaveCount(0);
 
@@ -92,6 +120,7 @@ test("the app signs in, works offline, opens with the screen lock and forgets", 
     await menu(app, "Sign Out");
     await press(app.getByRole("dialog"), "Sign Out");
     await expect(app.getByRole("button", { name: "Sign In" })).toBeVisible();
+    await expect.poll(() => whoCalls("5551111111")).not.toContain("Charlie");
     stop();
     app = await open();
     await expect(app.getByRole("button", { name: "Sign In" })).toBeVisible();

@@ -251,6 +251,12 @@ impl Rolodex {
 /// Contacts.
 #[wasm_bindgen]
 impl Rolodex {
+    /// What the phone's own contacts should hold, by id.
+    #[wasm_bindgen(js_name = callerNames)]
+    pub fn caller_names(&self) -> Answer<String> {
+        write(self.0.read_caller_names())
+    }
+
     pub fn overview(&self) -> Answer<String> {
         write(self.0.read_overview())
     }

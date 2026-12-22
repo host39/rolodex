@@ -27,6 +27,17 @@ The list, search and contacts work without a connection, and [changes wait](../.
 
 The WebView of Android has no security keys, so unlock with another way when you sign in.
 
+## Caller Names
+
+Turn on **Phone Sync** for a contact, and calls and messages show who it is. Rolodex writes the name, the numbers and the first photo to the phone's own contacts, under an account of its own that nothing syncs. The photo is a new, smaller copy without what the camera wrote into it.
+
+- Android asks for access to the contacts when the first person is chosen. Without it, everything else works.
+- **Other apps with access to contacts can read these entries.** Notes, relationships and everything else stay encrypted in Rolodex.
+- Turning Phone Sync off, archiving, deleting and signing out remove the entry.
+- Rolodex neither reads nor changes entries that it did not write.
+
+A change from another device arrives when Rolodex is open and unlocked.
+
 ## Parts
 
 | Path | Role |
@@ -34,6 +45,7 @@ The WebView of Android has no security keys, so unlock with another way when you
 | [`packages/native`](../../packages/native/README.md) | Requests to the server |
 | `gen/android/…/ShellPlugin.kt` | The secret, saving files, links to other apps, and the certificates of the phone |
 | `gen/android/…/SecretStore.kt` | Seals the secret with the Android Keystore |
+| `gen/android/…/PhoneBook.kt`, `AccountService.kt` | The entries among the phone's own contacts, and the account that Android wants for them |
 | `gen/android/…/MainActivity.kt` | Bars, back button, recent apps |
 
 The rest of `gen/android` comes from `tauri android init`.

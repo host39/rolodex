@@ -7,6 +7,7 @@ import { ChooseServer, Enroll, SignIn } from "@web/pages/SignIn";
 import { Reopen, StartEncryption, Unlock } from "@web/pages/Unlock";
 import { Unreachable } from "@web/pages/Unreachable";
 import { Workspace } from "@web/pages/Workspace";
+import { phonebook } from "@web/phonebook";
 import { usePreferences } from "@web/preferences";
 import { inApp, paintBars, secretStore, server } from "@web/shell";
 import type { Access, Welcome } from "@web/types";
@@ -146,6 +147,7 @@ function App() {
   }, []);
   const signOut = useCallback(async () => {
     await account.signOut();
+    await phonebook.clear();
     await greet();
   }, [greet]);
 
@@ -158,6 +160,7 @@ function App() {
     const ask = () => setStage((stage) => (stage.name === "unlocked" ? { name: "locked" } : stage));
     const signedOut = () => {
       keys.lock();
+      phonebook.clear();
       greet("Your Session Has Ended. Sign In Again.");
     };
     window.addEventListener(LOCKED, ask);

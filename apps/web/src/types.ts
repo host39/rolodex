@@ -13,6 +13,13 @@ export interface Welcome {
   registration: "off" | "pending" | "open";
 }
 
+/** What the phone's own contacts get of a person. */
+export interface CallerName {
+  name: string;
+  numbers: string[];
+  photo?: StoredFile;
+}
+
 /** Fields that this and another device changed. A side is missing where the contact was deleted. */
 export interface Conflict {
   id: string;

@@ -6,8 +6,8 @@ use jiff::ToSpan;
 use jiff::civil::{Date, date};
 use rolodex_domain::{
     Book, Changes, Contact, ContactError, Entry, Filters, Link, MergePlan, Selection, StoredFile,
-    Write, connect, duplicates, export_contact, facets, merge, parse_import, plan_merge, select,
-    upcoming_dates,
+    Write, caller_name, connect, duplicates, export_contact, facets, merge, parse_import,
+    plan_merge, select, upcoming_dates,
 };
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -574,5 +574,24 @@ fn refuses_files_that_are_not_valid() {
         &format!("Name\n{}", "X".repeat(2 * 1024 * 1024)),
     ] {
         assert!(import(text).is_err(), "{}", &text[..text.len().min(60)]);
+    }
+}
+
+#[test]
+fn the_phone_gets_only_who_calls() {
+    let photo = json!({ "id": id(7), "name": "a.jpg", "mime": "image/jpeg", "size": 3 });
+    let mut chosen = alice();
+    chosen["photos"] = json!([photo]);
+    let person = contact(chosen.clone());
+    let sent = serde_json::to_value(caller_name(&person)).unwrap();
+    let expected = json!({ "name": "Alice", "numbers": ["+1 202 555 0101"], "photo": photo });
+    assert_eq!(sent, expected);
+
+    for change in [json!({ "phone_sync": false }), json!({ "archived": true })] {
+        let mut other = chosen.clone();
+        for (field, value) in change.as_object().unwrap() {
+            other[field] = value.clone();
+        }
+        assert_eq!(caller_name(&contact(other)), None);
     }
 }
