@@ -1,4 +1,4 @@
-import { account, contacts } from "@web/api";
+import { account, CHANGED, contacts } from "@web/api";
 import { CloseButton, IconButton, Popover } from "@web/components/Controls";
 import { Dialog } from "@web/components/Dialog";
 import { ContactDrawer, type ContactTab } from "@web/contacts/ContactDrawer";
@@ -96,6 +96,18 @@ export function Workspace({
   const [dismissed, dismiss] = useState("");
   const searchInput = useRef<HTMLInputElement>(null);
   const opening = useRef(0);
+
+  // An open contact follows other devices. While someone edits it, saving reports the change.
+  const watched = popup ? undefined : record?.id;
+  useEffect(() => {
+    if (!watched) return;
+    const reread = async () => {
+      const fresh = await contacts.read(watched).catch(() => undefined);
+      if (fresh) setRecord((current) => (current?.id === watched ? fresh : current));
+    };
+    window.addEventListener(CHANGED, reread);
+    return () => window.removeEventListener(CHANGED, reread);
+  }, [watched]);
 
   const { people, results, linksOf, unsent } = vault;
   const { view } = preferences;

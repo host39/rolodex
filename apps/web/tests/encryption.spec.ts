@@ -240,8 +240,10 @@ test("changes without a connection are kept, and the person settles a conflict",
   await press(conflict, "Keep Mine");
   await expect(other.getByText("No Contact Was Changed on Two Devices at Once")).toBeVisible();
 
-  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  // An open contact changes along.
   await press(page, "Open Charlie Lake");
+  await expect(dialog(page, "Charlie Lake")).toContainText("bread@example.org");
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
   await expect(dialog(page, "Charlie Lake")).toContainText("stars@example.org");
 });
 
