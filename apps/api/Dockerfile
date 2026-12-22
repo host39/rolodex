@@ -16,11 +16,13 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/app/target \
     PATH="/tools/bin:$PATH" sh scripts/build-wasm.sh
 
-FROM node:22.23.1-alpine@sha256:16e22a550f3863206a3f701448c45f7912c6896a62de43add43bb9c86130c3e2 AS web
+FROM node:26.14.0-alpine@sha256:454d0b047f8c94058fee4e5c4c05c6ff84eb61989321c334cbb6f343f295a9eb AS web
 WORKDIR /app
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+# Node 25 and later ship no corepack: install the pnpm that `packageManager` names.
+RUN npm install -g --no-fund --no-audit "$(node -p 'require("./package.json").packageManager')"
 COPY apps/web/package.json apps/web/
-RUN corepack enable && pnpm install --frozen-lockfile --ignore-scripts --filter @rolodex/web
+RUN pnpm install --frozen-lockfile --ignore-scripts --filter @rolodex/web
 COPY apps/web/ apps/web/
 COPY --from=wasm /app/apps/web/wasm/ apps/web/wasm/
 RUN pnpm --filter @rolodex/web build
