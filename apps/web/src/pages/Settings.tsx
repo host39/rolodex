@@ -362,7 +362,7 @@ function Privacy({
           />
           <Setting
             name="This Phone"
-            description="Disconnecting Removes the Key, the Token and Every Contact From This Phone"
+            description="Disconnecting Removes the Key, the Token and Rolodex's Copy of Your Contacts"
           >
             <button type="button" className="button danger" onClick={disconnect}>
               Disconnect

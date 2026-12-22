@@ -17,7 +17,7 @@ import unittest
 from pathlib import Path
 from xml.etree import ElementTree
 
-from PIL import Image, ImageDraw
+from PIL import Image, ImageColor, ImageDraw
 
 ROOT = Path(__file__).parents[3]
 sys.path.insert(0, str(ROOT / "apps/client/tests"))
@@ -195,6 +195,10 @@ class PhoneTests(Service):
         see("Open Charlie Lake")
         time.sleep(1)
         shot("contacts")
+        with Image.open(SHOTS / "contacts.png") as image:
+            page = ImageColor.getrgb("#f4f1ea")
+            for y in (5, image.height - 5):
+                self.assertEqual(image.convert("RGB").getpixel((5, y)), page)
 
         tap("Open Charlie Lake")
         see("Edit")

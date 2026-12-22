@@ -9,6 +9,7 @@
     <string name="close">Close</string>
     <color name="ink">#23303A</color>
     <style name="Rolodex" parent="android:Theme.DeviceDefault.DayNight">
+        <item name="android:enforceNavigationBarContrast">false</item>
         <item name="android:windowActionBar">false</item>
         <item name="android:windowNoTitle">true</item>
         <item name="android:windowBackground">@color/ink</item>

@@ -34,7 +34,6 @@ class MainActivity : Activity() {
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
         window.setDecorFitsSystemWindows(false)
-        window.isNavigationBarContrastEnforced = false
         // The recent apps screen would show contacts.
         setRecentsScreenshotEnabled(false)
         frame = FrameLayout(this)
