@@ -1,0 +1,220 @@
+name: Code quality
+
+# Pushes to main run too: GitHub shares only the default branch's caches with other branches,
+# so without them every pull request would start with a cold Cargo cache.
+on:
+  pull_request:
+  push:
+    branches: ["main"]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  scope:
+    name: CI scope
+    runs-on: ubuntu-slim
+    timeout-minutes: 3
+    outputs:
+      rust: ${{ steps.scope.outputs.rust }}
+      web: ${{ steps.scope.outputs.web }}
+      markdown: ${{ steps.scope.outputs.markdown }}
+      native: ${{ steps.scope.outputs.native }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Select checks
+        id: scope
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          bash scripts/test-ci-scope.sh
+          bash scripts/ci-scope.sh "$EVENT" "$BASE" >> "$GITHUB_OUTPUT"
+
+  # Cheap checks on the smallest runner (1 vCPU, no Docker, no Rust), so they fail fast.
+  lint:
+    name: Lint and web
+    needs: scope
+    if: ${{ !cancelled() && (needs.scope.result != 'success' || needs.scope.outputs.web == 'true' || needs.scope.outputs.markdown == 'true') }}
+    runs-on: ubuntu-slim
+    timeout-minutes: 10
+    steps:
+      - name: Require a successful scope check
+        if: needs.scope.result != 'success'
+        run: exit 1
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - name: Install dependencies
+        env:
+          WEB: ${{ needs.scope.outputs.web }}
+        run: |
+          if [ "$WEB" = true ]; then
+            pnpm install --frozen-lockfile
+          else
+            pnpm --filter rolodex install --frozen-lockfile
+          fi
+
+      - name: Run Biome
+        if: needs.scope.outputs.web == 'true'
+        run: pnpm biome ci .
+
+      - name: Run markdownlint
+        if: needs.scope.outputs.markdown == 'true'
+        run: pnpm check:markdown
+
+      - name: Build web
+        if: needs.scope.outputs.web == 'true'
+        run: pnpm --filter rolodex-web build
+
+  browser:
+    name: Web browser tests
+    needs: scope
+    if: ${{ !cancelled() && (needs.scope.result != 'success' || needs.scope.outputs.web == 'true') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Require a successful scope check
+        if: needs.scope.result != 'success'
+        run: exit 1
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build web
+        run: pnpm --filter rolodex-web build
+
+      - name: Install the browser
+        run: pnpm --filter rolodex-web exec playwright install --with-deps chromium
+
+      - name: Run browser tests
+        run: pnpm test
+
+  # Everything that needs Rust or Postgres.
+  rust:
+    name: Rust and Postgres
+    needs: scope
+    if: ${{ !cancelled() && (needs.scope.result != 'success' || needs.scope.outputs.rust == 'true') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      CARGO_TERM_COLOR: always
+    steps:
+      - name: Require a successful scope check
+        if: needs.scope.result != 'success'
+        run: exit 1
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # rustup ships with the runner, so no third-party action sets up Rust.
+      - name: Setup Rust
+        run: rustup toolchain install stable --profile minimal --no-self-update --component clippy,rustfmt
+
+      - name: Cache Cargo
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+
+      - name: Validate lockfiles
+        run: cargo fetch --locked
+
+      - name: Check Rust formatting
+        run: cargo fmt --all --check
+
+      - name: Run Clippy
+        run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
+
+      - name: Check Rust import paths
+        run: bash scripts/lint-rust-imports.sh
+
+      - name: Run unit tests
+        run: cargo test --workspace --locked
+
+      # The script starts and removes its own PostgreSQL containers.
+      - name: Run API tests
+        run: cargo build --locked && python3 scripts/test_api.py
+
+      - name: Verify the trusted client
+        run: |
+          python3 -m venv .venv
+          . .venv/bin/activate
+          python -m pip install './apps/client[mcp]'
+          python -m unittest discover -s apps/client/tests
+          python scripts/test_client_live.py
+
+      - name: Verify the static container
+        run: docker build -f apps/api/Dockerfile -t rolodex:ci .
+
+  desktop:
+    name: Linux desktop
+    needs: scope
+    if: ${{ !cancelled() && (needs.scope.result != 'success' || needs.scope.outputs.native == 'true') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    env:
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_TERM_COLOR: always
+    steps:
+      - name: Require a successful scope check
+        if: needs.scope.result != 'success'
+        run: exit 1
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # rustup ships with the runner, so no third-party action sets up Rust.
+      - name: Setup Rust
+        run: rustup toolchain install stable --profile minimal --no-self-update --component clippy,rustfmt
+
+      - name: Cache Cargo
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: apps/dap
+
+      - name: Install native tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential pkg-config libwebkit2gtk-4.1-dev libgtk-3-dev libxdo-dev
+
+      - name: Check the Tauri app
+        run: |
+          make native-check
+          cargo build --locked --manifest-path apps/dap/Cargo.toml
