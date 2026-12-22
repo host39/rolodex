@@ -1,7 +1,9 @@
 //! Request extractors that fail with the shared error body instead of axum's plain text. The
 //! messages do not quote the input, which the error handler would log: it can hold a record id.
 
-use axum::extract::{FromRequestParts, Path, Query};
+use axum::body::Bytes;
+use axum::extract::{FromRequest, FromRequestParts, Path, Query, Request};
+use axum::http::StatusCode;
 use axum::http::request::Parts;
 use rolodex_core::DomainError;
 use serde::de::DeserializeOwned;
@@ -42,6 +44,28 @@ where
         match Path::<T>::from_request_parts(parts, state).await {
             Ok(Path(value)) => Ok(Self(value)),
             Err(_) => Err(DomainError::validation("Invalid path.").into()),
+        }
+    }
+}
+
+/// The body as sent. Use instead of `axum::body::Bytes`, which answers in plain text.
+#[derive(Clone, Debug, Default)]
+pub struct RawBody(pub Bytes);
+
+impl<S: Send + Sync> FromRequest<S> for RawBody {
+    type Rejection = HttpError;
+
+    async fn from_request(request: Request, state: &S) -> Result<Self, Self::Rejection> {
+        match Bytes::from_request(request, state).await {
+            Ok(bytes) => Ok(Self(bytes)),
+            Err(rejection) if rejection.status() == StatusCode::PAYLOAD_TOO_LARGE => {
+                Err(HttpError::status(
+                    StatusCode::PAYLOAD_TOO_LARGE,
+                    "Request body is too large.",
+                    "PAYLOAD_TOO_LARGE",
+                ))
+            }
+            Err(_) => Err(DomainError::validation("Could not read the request body.").into()),
         }
     }
 }
