@@ -1,4 +1,5 @@
 import { keys } from "@web/api";
+import { assistant, hasAssistant, SHAREABLE, type Shared } from "@web/assistant";
 import { Failure, IconButton, Segmented, Toggle } from "@web/components/Controls";
 import { Dialog } from "@web/components/Dialog";
 import type { Question } from "@web/dialogs/Confirm";
@@ -17,7 +18,7 @@ import {
 import { inApp, onAndroid, secretStore } from "@web/shell";
 import type { Changes, Contact } from "@web/types";
 import { message, useRead, type Vault } from "@web/vault";
-import { ArrowLeft, Check, Pencil } from "lucide-react";
+import { ArrowLeft, Check, Pencil, Plus, X } from "lucide-react";
 import { type ReactNode, useState } from "react";
 
 const SECTIONS = [
@@ -409,12 +410,144 @@ function KeepUnlocked() {
   );
 }
 
-function Assistant() {
+/** Most people that an assistant can know. */
+const MAX_SHARED = 25;
+const FOUND = 8;
+
+function SharedContacts({
+  vault,
+  chosen,
+  choose,
+}: {
+  vault: Vault;
+  chosen: string[];
+  choose: (contacts: string[]) => void;
+}) {
+  const [text, setText] = useState("");
+  const typed = text.trim().toLowerCase();
+  const isFull = chosen.length >= MAX_SHARED;
+  const found = vault.records.filter(
+    ({ id, data }) => typed && !chosen.includes(id) && data.name.toLowerCase().includes(typed)
+  );
   return (
-    <Setting
-      name="What It Can Change"
-      description="Nothing. It Suggests, and You Decide in Review."
-    />
+    <div className="setting stacked">
+      <span>
+        Contacts It Can Read
+        <small>
+          {chosen.length} of {MAX_SHARED} at Most
+        </small>
+      </span>
+      <div className="wrap">
+        {chosen.map((id) => {
+          const name = vault.people.get(id)?.data.name;
+          return (
+            name && (
+              <button
+                type="button"
+                key={id}
+                className="chip"
+                aria-pressed="true"
+                aria-label={`Stop Sharing ${name}`}
+                onClick={() => choose(chosen.filter((other) => other !== id))}
+              >
+                {name}
+                <X />
+              </button>
+            )
+          );
+        })}
+      </div>
+      {!isFull && (
+        <label className="field">
+          Add a Contact
+          <input value={text} onChange={({ target }) => setText(target.value)} />
+        </label>
+      )}
+      <div className="wrap">
+        {found.slice(0, FOUND).map(({ id, data }) => (
+          <button
+            type="button"
+            key={id}
+            className="chip"
+            aria-label={`Share ${data.name}`}
+            onClick={() => {
+              choose([...chosen, id]);
+              setText("");
+            }}
+          >
+            <Plus />
+            {data.name}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function Assistant({ vault }: { vault: Vault }) {
+  const [shared, setShared] = useState(assistant.shared);
+  function change(changes: Partial<Shared>) {
+    const next = { ...shared, ...changes };
+    assistant.share(next);
+    setShared(next);
+  }
+  const { contacts, fields } = shared;
+  return (
+    <>
+      <p>
+        An Assistant on Your Computer Reads What You Choose Here, While Rolodex Is Open and
+        Unlocked. The Company Behind the Assistant Can Read All of It.
+      </p>
+      {hasAssistant ? (
+        <>
+          <SharedContacts
+            {...{ vault, chosen: contacts, choose: (contacts) => change({ contacts }) }}
+          />
+          <div className="setting stacked">
+            <span>
+              Fields It Can Read
+              <small>Custom Fields Can Hold Anything, So Look Before You Share Them</small>
+            </span>
+            <div className="wrap">
+              {Object.entries(SHAREABLE).map(([field, label]) => {
+                const on = fields.includes(field);
+                return (
+                  <button
+                    type="button"
+                    key={field}
+                    className="chip"
+                    aria-pressed={on}
+                    onClick={() =>
+                      change({
+                        fields: on ? fields.filter((other) => other !== field) : [...fields, field],
+                      })
+                    }
+                  >
+                    {on && <Check />}
+                    {label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+          <Setting name="Connect It" description="Add This Command as an MCP Server">
+            <code>rolodex mcp</code>
+          </Setting>
+        </>
+      ) : (
+        <Setting
+          name="Your Computer"
+          description="The Rolodex App for Linux Connects an Assistant. You Choose There."
+        />
+      )}
+      <Setting name="Notes, Relationships, Photos and Files">
+        <small>Never Shared</small>
+      </Setting>
+      <Setting
+        name="What It Can Change"
+        description="Nothing. It Suggests, and You Decide in Review."
+      />
+    </>
   );
 }
 
@@ -471,7 +604,7 @@ export function Settings({
             </Account>
           )}
           {section === "People" && <People ask={ask} />}
-          {section === "Assistant" && <Assistant />}
+          {section === "Assistant" && <Assistant vault={vault} />}
         </section>
       </div>
     </main>

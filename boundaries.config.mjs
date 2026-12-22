@@ -98,6 +98,13 @@ export default {
       to: ["rolodex-client", "rolodex-contracts", "rolodex-domain", "rsauth"],
     },
     {
+      name: "linux-only-asks",
+      severity: "error",
+      comment: "apps/dap passes an assistant's questions to the page, which has the rules",
+      from: "rolodex-dap",
+      to: ["rolodex-client", "rolodex-contracts", "rolodex-domain", "rsauth"],
+    },
+    {
       name: "contracts-only-shapes",
       severity: "error",
       comment: "packages/contracts only says what is exchanged",

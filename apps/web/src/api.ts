@@ -1,3 +1,4 @@
+import type { Shared } from "@web/assistant";
 import { browser } from "@web/device";
 import { today } from "@web/format";
 import { createCredential, readCredential } from "@web/securityKeys";
@@ -217,6 +218,9 @@ export const transfer = {
 };
 
 export const proposals = {
+  /** Answers an assistant. The rules leave out what is not shared. */
+  answer: (shared: Shared, question: string) =>
+    read<unknown>((client) => client.answerAssistant(JSON.stringify(shared), question, today())),
   preview: (text: string) =>
     read<ProposalPreview>((client) => client.reviewProposal(text, today())),
   apply: (text: string) => read<Contact>((client) => client.applyProposal(text, today())),

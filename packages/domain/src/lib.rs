@@ -1,6 +1,7 @@
 //! The rules for contacts, the same on every device. The crate does no IO: the clients hand it
 //! opened contacts, the date and new ids, and it answers with what to show or what to write.
 
+mod assistant;
 mod book;
 mod caller;
 mod contact;
@@ -14,6 +15,7 @@ mod review;
 mod text;
 mod transfer;
 
+pub use crate::assistant::{Question, Shared, answer};
 pub use crate::book::{Book, Changes, Entry, Write};
 pub use crate::caller::{CallerName, caller_name};
 pub use crate::contact::{Contact, Link, MAX_FILE, MAX_FILES, PHOTO_TYPES, StoredFile};

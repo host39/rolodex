@@ -16,7 +16,7 @@ Rolodex: self-hosted contact management, end-to-end encrypted. A Rust (axum) API
 | Encryption and sync | [How it works](docs/sync.md), [ADR-002](docs/adr/002-end-to-end-encryption.md) and the [RSAuth integration guide](https://github.com/atb00ker/rsauth/blob/main/docs/integration.md) |
 | Database and runtime | [SQLx migrations](.claude/rules/migrations.md), [container deployment](docs/deployment-container.md) and [environment variables](docs/env.md) |
 | Logs and errors | [Structured logging](.claude/rules/structured-logging.md) and [error messages](.claude/skills/dotted-error-messages/SKILL.md) |
-| Installed apps | [Android](apps/apk/README.md) and [what they share](packages/native/README.md) |
+| Installed apps | [Android](apps/apk/README.md), [Linux](apps/dap/README.md) and [what they share](packages/native/README.md) |
 | Web | [Web app](apps/web/README.md) and [brand assets](.claude/skills/brand-kit/SKILL.md) |
 | Maintenance | [Version files and migration hook](.claude/skills/version-bump/SKILL.md), [dependency updates](docs/dependency-updates.md) and [template conventions](https://github.com/atb00ker/template-rust-init/blob/main/docs/template/README.md) |
 
@@ -32,7 +32,7 @@ Select checks using [DotMCP's verification guidance](https://github.com/atb00ker
 | Rust | `cargo fmt --all --check`, `cargo clippy --workspace --all-targets --all-features -- -D warnings`, `bash scripts/lint-rust-imports.sh`, `cargo test --workspace`, `pnpm boundaries` |
 | Web | `make wasm`, `pnpm check:all`, `pnpm type-check`, `make test-web` (needs Postgres and `psql`; install the browser with `pnpm --filter @rolodex/web exec playwright install chromium`, or set `CHROMIUM_PATH`) |
 | Database, API or client behavior | `make test-server`. It includes whole devices against the real server (`apps/api/src/routes/device_tests.rs`) |
-| Installed apps | `make native-check`, and `make apk` with the Android SDK. The Installed apps workflow uses the app on an emulator and keeps screenshots: look at them after a change to the interface |
+| Installed apps | `make native-check`, and `make apk` with the Android SDK. The Installed apps workflow uses both apps, Android on an emulator, and keeps screenshots: look at them after a change to the interface |
 | Image or deployment | `bash scripts/test-deployment.sh` builds, starts, backs up and restores (needs Docker) |
 | Integrated workspace or dependency changes | `make check` formats files, runs lint, type checks, tests and boundaries. After a dependency change, `make audit` checks advisories, licenses and sources against [`deny.toml`](deny.toml); the Security workflow runs it too. |
 
@@ -48,6 +48,7 @@ Use `make help` to discover all targets.
 - What a device and the server exchange lives in `packages/contracts`, with [sync](docs/sync.md) in step.
 - The browser keeps the key only in memory, and an installed app only in the secret store of the system.
 - `packages/native` never sees a readable contact.
+- An assistant gets only the contacts and fields that the person chose, by the rules in `packages/domain`, never notes, relationships, photos or files, and it never saves. Only the unlocked page answers.
 - Log with `tracing` macros and dotted keys; no `println!` / `eprintln!` / `dbg!` (Clippy denies them) and no `console.*` (Biome denies it).
 - TypeScript uses the `@web` alias, never `./` or `../`; Rust uses `crate::` paths (no `super::` outside test modules).
 

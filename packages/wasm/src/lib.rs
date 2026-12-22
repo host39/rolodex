@@ -311,6 +311,16 @@ impl Rolodex {
         write(merged.await)
     }
 
+    /// `shared` is `{ contacts, fields }`, and `question` is `{ tool, arguments }`.
+    #[wasm_bindgen(js_name = answerAssistant)]
+    pub fn answer_assistant(&self, shared: &str, question: &str, today: &str) -> Answer<String> {
+        let (shared, question) = (read("Choice", shared)?, read("Question", question)?);
+        write(
+            self.0
+                .answer_assistant(&shared, &question, read_day(today)?),
+        )
+    }
+
     #[wasm_bindgen(js_name = reviewProposal)]
     pub fn review_proposal(&self, text: &str, today: &str) -> Answer<String> {
         write(self.0.review_proposal(text, read_day(today)?))

@@ -1,0 +1,7 @@
+{
+  "identifier": "main",
+  "description": "The page may only use the commands of the shell and answer an assistant.",
+  "windows": ["main"],
+  "platforms": ["linux"],
+  "permissions": ["shell:default", "assistant:default"]
+}

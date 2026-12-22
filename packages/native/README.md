@@ -9,7 +9,7 @@ What the installed apps give the web app that a browser does not have. Each app 
 | `save` | Puts a file where the person wants it |
 | `visit` | Opens a link in another app |
 | `paint` | Gives the bars of the phone the color of the page |
-| `allowed`, `allow`, `names`, `name`, `unname`, `clear` | The [caller names](../../apps/apk/README.md#caller-names) among the phone's own contacts |
+| `allowed`, `allow`, `names`, `name`, `unname`, `clear` | The [caller names](../../apps/apk/README.md#caller-names) among the phone's own contacts, only on Android |
 
 Encryption, contacts and storage stay in the page, where they run like in a browser ([`packages/client`](../client/src/lib.rs)). This package sees contacts only encrypted. Caller names go straight to the Kotlin part of the Android app.
 

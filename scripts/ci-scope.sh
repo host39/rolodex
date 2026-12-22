@@ -26,7 +26,7 @@ classify() (
         rust=true web=true image=true ;;
       apps/web/*) web=true ;;
       # The browser tests run against the real server, and the web app contains the client.
-      apps/api/*|apps/apk/*|packages/*|docker-compose.yml) rust=true web=true ;;
+      apps/api/*|apps/apk/*|apps/dap/*|packages/*|docker-compose.yml) rust=true web=true ;;
       rustfmt.toml) rust=true ;;
       *) return 1 ;;
     esac
