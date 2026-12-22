@@ -1,0 +1,243 @@
+import { Failure, Toggle } from "@web/components/Controls";
+import { Dialog } from "@web/components/Dialog";
+import { CheckList, showText, toggled, withValues } from "@web/contacts/FilterBar";
+import { FILTER_LABELS, monthName } from "@web/format";
+import type { Facet, FacetKey, FilterKey, Filters, Overview } from "@web/types";
+import { useCount } from "@web/vault";
+import { useId, useState } from "react";
+
+const SEVERAL = "\0several";
+const MONTHS = Array.from({ length: 12 }, (_, index) => index + 1);
+
+interface Props {
+  filters: Filters;
+  overview: Overview;
+  change: (filters: Filters) => void;
+  close: () => void;
+}
+
+function useDraft({ filters, change, close }: Props) {
+  const [draft, setDraft] = useState(filters);
+  const count = useCount(draft);
+  return {
+    draft,
+    count,
+    set: (key: FilterKey, values: string[]) => setDraft(withValues(draft, key, values)),
+    apply: (next = draft) => {
+      change(next);
+      close();
+    },
+  };
+}
+
+function Choice({
+  name,
+  values = [],
+  options,
+  any = "Any",
+  set,
+}: {
+  name: FilterKey;
+  values?: string[];
+  options: { value: string; text?: string }[];
+  any?: string;
+  set: (key: FilterKey, values: string[]) => void;
+}) {
+  return (
+    <label className="field">
+      {FILTER_LABELS[name]}
+      <select
+        value={values.length > 1 ? SEVERAL : (values[0] ?? "")}
+        onChange={({ target }) =>
+          target.value !== SEVERAL && set(name, target.value ? [target.value] : [])
+        }
+      >
+        <option value="">{any}</option>
+        {values.length > 1 && <option value={SEVERAL}>{values.join(", ")}</option>}
+        {options.map(({ value, text }) => (
+          <option key={value} value={value}>
+            {text ?? value}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
+function Contains({
+  name,
+  values = [],
+  facets,
+  set,
+}: {
+  name: FacetKey;
+  values?: string[];
+  facets: Facet[];
+  set: (key: FilterKey, values: string[]) => void;
+}) {
+  const list = useId();
+  return (
+    <label className="field">
+      {FILTER_LABELS[name]}
+      <input
+        list={list}
+        value={values.join(", ")}
+        onChange={({ target }) => set(name, target.value ? [target.value] : [])}
+      />
+      <datalist id={list}>
+        {facets.map(({ value }) => (
+          <option key={value} value={value} />
+        ))}
+      </datalist>
+    </label>
+  );
+}
+
+const YES_OR_NO = [
+  { value: "true", text: "On" },
+  { value: "false", text: "Off" },
+];
+
+export function MoreFilters(props: Props) {
+  const { draft, count, set, apply } = useDraft(props);
+  const { facets } = props.overview;
+  return (
+    <Dialog title="More Filters" close={props.close}>
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          apply();
+        }}
+      >
+        <div className="grid">
+          <Choice name="tag" values={draft.tag} options={facets.tag} set={set} />
+          <Choice name="met" values={draft.met} options={facets.met} set={set} />
+          <Contains name="employer" values={draft.employer} facets={facets.employer} set={set} />
+          <Contains name="city" values={draft.city} facets={facets.city} set={set} />
+          <Choice
+            name="relationship"
+            values={draft.relationship}
+            options={facets.relationship}
+            set={set}
+          />
+          <Choice
+            name="birthdayMonth"
+            values={draft.birthdayMonth}
+            any="Any Month"
+            options={MONTHS.map((month) => ({ value: String(month), text: monthName(month) }))}
+            set={set}
+          />
+          <Choice name="phone_sync" values={draft.phone_sync} options={YES_OR_NO} set={set} />
+          <Choice
+            name="hasPhoto"
+            values={draft.hasPhoto}
+            options={[
+              { value: "true", text: "Has One" },
+              { value: "false", text: "Missing" },
+            ]}
+            set={set}
+          />
+        </div>
+        {facets.hasCustom.length > 0 && (
+          <>
+            <h4>Custom Fields</h4>
+            <div className="wrap">
+              {facets.hasCustom.map(({ value }) => (
+                <button
+                  type="button"
+                  key={value}
+                  className="chip"
+                  aria-pressed={Boolean(draft.hasCustom?.includes(value))}
+                  onClick={() => set("hasCustom", toggled(draft.hasCustom, value))}
+                >
+                  {value}
+                  {draft.hasCustom?.includes(value) && ": Has Any"}
+                </button>
+              ))}
+            </div>
+          </>
+        )}
+        <footer>
+          <button type="button" className="button quiet" onClick={() => apply({})}>
+            Clear All
+          </button>
+          <span className="grow" />
+          <button type="button" className="button quiet" onClick={props.close}>
+            Cancel
+          </button>
+          <button type="submit" className="button accent">
+            {showText(count)}
+          </button>
+        </footer>
+      </form>
+    </Dialog>
+  );
+}
+
+/** The phone version, a sheet with the filters used most. */
+export function FilterSheet(props: Props) {
+  const { draft, count, set, apply } = useDraft(props);
+  const { facets } = props.overview;
+  const chips = (key: FacetKey) => (
+    <div className="wrap">
+      {facets[key].map(({ value }) => (
+        <button
+          type="button"
+          key={value}
+          className="chip"
+          aria-pressed={Boolean(draft[key]?.includes(value))}
+          onClick={() => set(key, toggled(draft[key], value))}
+        >
+          {value}
+        </button>
+      ))}
+    </div>
+  );
+  const flag = (key: FilterKey) => (
+    <Toggle
+      label={FILTER_LABELS[key]}
+      value={draft[key]?.[0] === "true"}
+      toggle={(on) => set(key, on ? ["true"] : [])}
+    />
+  );
+  const empty = !facets.tag.length && !facets.met.length && !facets.relationship.length;
+  return (
+    <Dialog title="Filters" kind="sheet" close={props.close}>
+      {empty && <Failure text="Add Labels or Where You Met to Filter by Them" />}
+      {facets.tag.length > 0 && (
+        <>
+          <h4>Label</h4>
+          {chips("tag")}
+        </>
+      )}
+      {facets.met.length > 0 && (
+        <>
+          <h4>Where Met</h4>
+          <CheckList
+            facets={facets.met}
+            values={draft.met ?? []}
+            change={(values) => set("met", values)}
+          />
+        </>
+      )}
+      {facets.relationship.length > 0 && (
+        <>
+          <h4>Relationship</h4>
+          {chips("relationship")}
+        </>
+      )}
+      <h4>More</h4>
+      {flag("starred")}
+      {flag("upcoming")}
+      {flag("phone_sync")}
+      <footer className="sticky">
+        <button type="button" className="button quiet" onClick={() => apply({})}>
+          Clear All
+        </button>
+        <button type="button" className="button accent grow" onClick={() => apply()}>
+          {showText(count)}
+        </button>
+      </footer>
+    </Dialog>
+  );
+}

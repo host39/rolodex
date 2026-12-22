@@ -11,6 +11,7 @@
     "check:fix:all": "biome check --write .",
     "check:markdown": "markdownlint \"**/*.md\"",
     "check:markdown:fix": "markdownlint \"**/*.md\" --fix",
+    "type-check": "pnpm -r --if-present type-check",
     "test": "pnpm -r --if-present test",
     "update": "pnpm up -r",
     "update-latest": "pnpm up -r --latest"

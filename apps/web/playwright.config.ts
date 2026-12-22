@@ -5,13 +5,12 @@ const url = `http://127.0.0.1:${port}`;
 
 export default defineConfig({
   testDir: "tests",
-  workers: 1,
   use: {
     baseURL: url,
     launchOptions: { executablePath: process.env.CHROMIUM_PATH || undefined },
   },
   webServer: {
-    command: `pnpm preview --host 127.0.0.1 --port ${port} --strictPort`,
+    command: `pnpm exec rsbuild preview --host 127.0.0.1 --port ${port}`,
     url,
   },
 });

@@ -1,0 +1,20 @@
+.danger {
+  color: var(--danger);
+}
+@media (min-width: 830.02px) {
+  .phone-only {
+    display: none;
+  }
+}
+@media (max-width: 830px) {
+  .desktop-only {
+    display: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  dialog[open] {
+    transition: none;
+    animation: none;
+  }
+}

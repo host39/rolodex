@@ -1,0 +1,141 @@
+.page {
+  flex: 1;
+  padding: 18px 24px 32px;
+}
+.back {
+  margin: 0 0 8px -12px;
+}
+.search-box.plain {
+  max-width: 420px;
+  height: 42px;
+  margin: 14px 0;
+  border-radius: 12px;
+}
+.archive {
+  overflow: hidden;
+}
+.archive :is(th, td):first-child {
+  padding-left: 20px;
+}
+.archive td:not(:first-child) {
+  color: var(--muted);
+}
+.archive tr:last-child td {
+  border-bottom: 0;
+}
+.actions-cell {
+  text-align: right;
+}
+.archive .actions-cell .button:not(.danger) {
+  color: var(--ink);
+}
+.settings {
+  display: grid;
+  grid-template-columns: 220px minmax(0, 680px);
+  align-items: start;
+  gap: 28px;
+  margin-top: 18px;
+}
+.settings nav {
+  display: grid;
+  gap: 2px;
+}
+.settings nav button {
+  min-height: 38px;
+  padding: 0 14px;
+  border-radius: 10px;
+  font-weight: 600;
+}
+.settings nav button:hover {
+  background: var(--chip);
+}
+.settings nav button[aria-current="page"] {
+  background: var(--tint);
+  color: var(--accent);
+}
+.settings > section {
+  padding: 22px 24px;
+}
+.settings h2 {
+  margin-bottom: 8px;
+  font-size: 18px;
+}
+.settings select {
+  width: auto;
+}
+.setting > small {
+  flex: none;
+}
+.setting.stacked {
+  flex-direction: column;
+  align-items: flex-start;
+  padding: 12px 0;
+}
+.swatches {
+  display: flex;
+  gap: 10px;
+}
+.swatches button {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+.swatches button[aria-pressed="true"] {
+  box-shadow:
+    0 0 0 2px var(--surface),
+    0 0 0 4px var(--accent);
+}
+.good {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 11px 16px;
+  border-radius: 12px;
+  background: var(--ok-back);
+  color: var(--ink);
+}
+.good svg {
+  color: var(--ok);
+}
+.unlock {
+  display: grid;
+  place-items: center;
+  min-height: 100dvh;
+  padding: 16px;
+  background: #23303a;
+}
+.unlock form {
+  position: relative;
+  width: min(400px, 100%);
+  padding: 36px;
+  border-radius: 18px;
+  background: var(--surface);
+  text-align: center;
+}
+/* The two notches of a card in a rotary file, as on the logo. */
+.unlock form::before,
+.unlock form::after {
+  position: absolute;
+  bottom: -10px;
+  left: calc(36% - 10px);
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: #23303a;
+  content: "";
+}
+.unlock form::after {
+  left: calc(64% - 10px);
+}
+.unlock h1 {
+  margin: 14px 0 10px;
+}
+.unlock .field {
+  margin: 20px 0 14px;
+  text-align: left;
+}
+.unlock .button {
+  width: 100%;
+  min-height: 44px;
+}

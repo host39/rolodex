@@ -23,12 +23,37 @@
       "complexity": {
         "noExcessiveCognitiveComplexity": "warn"
       },
+      "style": {
+        "noRestrictedImports": {
+          "level": "error",
+          "options": {
+            "patterns": [
+              {
+                "group": ["./*", "../*"],
+                "message": "Use the @web alias instead of a relative import."
+              }
+            ]
+          }
+        }
+      },
       "suspicious": {
         "noConsole": "error",
         "noExplicitAny": "error"
       }
     }
   },
+  "overrides": [
+    {
+      "includes": ["apps/web/src/styles/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noDescendingSpecificity": "off"
+          }
+        }
+      }
+    }
+  ],
   "assist": {
     "enabled": true,
     "actions": {

@@ -1,0 +1,88 @@
+:root {
+  --canvas: #f4f1ea;
+  --surface: #fff;
+  --ink: #23303a;
+  --muted: #5b6670;
+  --line: #e4e7ea;
+  --accent: #3f6a88;
+  --accent-hover: #33576f;
+  --tint: #e8eff5;
+  --selected: #dce8f2;
+  --chip: #f1f3f5;
+  --hover: #f6f8f9;
+  --suggestion: #fbf6e9;
+  --suggestion-line: #d2b26c;
+  --ok: #47735c;
+  --ok-back: #e6efe9;
+  --danger: #a54e32;
+  --scrim: #171e2480;
+  --popup: 0 14px 36px #171e2433;
+  --display: "Outfit Variable", "Inter Variable", sans-serif;
+  --body: "Inter Variable", sans-serif;
+  color-scheme: light;
+}
+:root[data-theme="Dark"] {
+  --canvas: #12181d;
+  --surface: #1b232a;
+  --ink: #ece9e2;
+  --muted: #a3abb3;
+  --line: #2c3740;
+  --accent: #8db6d3;
+  --accent-hover: #a9cae1;
+  --tint: #243443;
+  --selected: #2b4054;
+  --chip: #26313a;
+  --hover: #212b33;
+  --suggestion: #2b271c;
+  --suggestion-line: #8a7444;
+  --ok: #8fc3a2;
+  --ok-back: #1f2d25;
+  --danger: #f0907a;
+  --scrim: #05080a99;
+  --popup: 0 14px 36px #0006;
+  color-scheme: dark;
+}
+:root[data-accent="Green"],
+[data-accent="Green"] {
+  --accent: #47735c;
+}
+:root[data-accent="Rust"],
+[data-accent="Rust"] {
+  --accent: #a54e32;
+}
+:root[data-accent="Purple"],
+[data-accent="Purple"] {
+  --accent: #5a4b7d;
+}
+:root[data-accent="Ink"],
+[data-accent="Ink"] {
+  --accent: #23303a;
+}
+[data-accent="Blue"] {
+  --accent: #3f6a88;
+}
+:root[data-theme="Dark"][data-accent="Blue"],
+:root[data-theme="Dark"] [data-accent="Blue"] {
+  --accent: #8db6d3;
+}
+:root[data-theme="Dark"][data-accent="Green"],
+:root[data-theme="Dark"] [data-accent="Green"] {
+  --accent: #8fc3a2;
+}
+:root[data-theme="Dark"][data-accent="Rust"],
+:root[data-theme="Dark"] [data-accent="Rust"] {
+  --accent: #f0907a;
+}
+:root[data-theme="Dark"][data-accent="Purple"],
+:root[data-theme="Dark"] [data-accent="Purple"] {
+  --accent: #b9add9;
+}
+:root[data-theme="Dark"][data-accent="Ink"],
+:root[data-theme="Dark"] [data-accent="Ink"] {
+  --accent: #ece9e2;
+}
+:root:is([data-accent="Green"], [data-accent="Rust"], [data-accent="Purple"], [data-accent="Ink"]) {
+  --accent-hover: color-mix(in srgb, var(--accent) 84%, var(--ink));
+  --tint: color-mix(in srgb, var(--accent) 13%, var(--surface));
+  --selected: color-mix(in srgb, var(--accent) 20%, var(--surface));
+}

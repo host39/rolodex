@@ -84,9 +84,13 @@ jobs:
         if: needs.scope.outputs.markdown == 'true'
         run: pnpm check:markdown
 
+      - name: Type-check
+        if: needs.scope.outputs.web == 'true'
+        run: pnpm type-check
+
       - name: Build web
         if: needs.scope.outputs.web == 'true'
-        run: pnpm --filter rolodex-web build
+        run: pnpm --filter @rolodex/web build
 
   browser:
     name: Web browser tests
@@ -117,10 +121,10 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Build web
-        run: pnpm --filter rolodex-web build
+        run: pnpm --filter @rolodex/web build
 
       - name: Install the browser
-        run: pnpm --filter rolodex-web exec playwright install --with-deps chromium
+        run: pnpm --filter @rolodex/web exec playwright install --with-deps chromium
 
       - name: Run browser tests
         run: pnpm test
