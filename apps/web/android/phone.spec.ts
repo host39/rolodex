@@ -74,7 +74,7 @@ test("the app signs in, works offline, opens with the screen lock and forgets", 
     expect(whoCalls("5551111111")).not.toContain("Charlie");
     await contact(app).click();
     await app.getByRole("switch", { name: "Phone Sync" }).click();
-    await tap(/text="Allow"/);
+    await tap(/text="allow"/i);
     await expect.poll(() => whoCalls("5551111111"), { timeout: 30_000 }).toContain("Charlie Lake");
     const phonebook = readPhonebook();
     expect(phonebook).toContain("vnd.android.cursor.item/photo");
