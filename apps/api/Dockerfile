@@ -1,24 +1,20 @@
 # syntax=docker/dockerfile:1.21@sha256:27f9262d43452075f3c410287a2c43f5ef1bf7ec2bb06e8c9eeb1b8d453087bc
-# Build from the repository root. See README.md.
+# Build from the repository root. See docs/deployment-container.md.
 
+# The pinned Rust image brings the C compiler, linker, and CA bundle, so nothing is installed here.
 FROM rust:1.100.1-alpine@sha256:68c96a48cf7f805dc474b7f73379b03b79753d9894bf35d2fbdfa5c59b06e8b0 AS build
-# An optional trust bundle supports a corporate TLS proxy during the build.
-RUN --mount=type=secret,id=build_ca,target=/tmp/build-ca.pem \
-    if [ -s /tmp/build-ca.pem ]; then export SSL_CERT_FILE=/tmp/build-ca.pem; fi \
-    && apk add --no-cache build-base ca-certificates
+SHELL ["/bin/ash", "-eo", "pipefail", "-c"]
 WORKDIR /app
 
 COPY Cargo.toml Cargo.lock ./
 COPY apps/api/ apps/api/
 COPY packages/ packages/
-RUN --mount=type=secret,id=build_ca,target=/tmp/build-ca.pem \
-    --mount=type=cache,target=/usr/local/cargo/registry \
+RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/app/target \
-    if [ -s /tmp/build-ca.pem ]; then export CARGO_HTTP_SSL_CAINFO=/tmp/build-ca.pem CARGO_HTTP_PROXY_CAINFO=/tmp/build-ca.pem; fi \
-    && target="$(rustc -vV | sed -n 's/^host: //p')" \
+    target="$(rustc -vV | sed -n 's/^host: //p')" \
     && RUSTFLAGS="-C target-feature=+crt-static" cargo build --release --locked \
-        --target "$target" -p rolodex-api \
-    && cp "target/$target/release/rolodex-api" /server \
+        --target "$target" -p rolodex-api --bin server \
+    && cp "target/$target/release/server" /server \
     && readelf -l -d /server > /server.elf \
     && ! grep -Eq 'INTERP|NEEDED' /server.elf
 

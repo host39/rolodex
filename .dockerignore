@@ -1,3 +1,4 @@
+# Everything stays out unless listed, so no key, export, or env file reaches the build.
 **
 !Cargo.toml
 !Cargo.lock
@@ -5,5 +6,6 @@
 !apps/api/
 !apps/api/**
 !packages/
-!packages/database/
-!packages/database/**
+!packages/**
+**/.env
+**/.env.*

@@ -1,20 +1,29 @@
 [package]
 name = "rolodex-api"
+description = "axum HTTP server of the vault, with migration and health-probe commands."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 
+[dependencies]
+axum = { workspace = true }
+hyper = { workspace = true, features = ["http1", "server"] }
+hyper-util = { workspace = true, features = ["http1", "server-graceful", "service", "tokio"] }
+rolodex-core = { workspace = true }
+rolodex-database = { workspace = true }
+rolodex-logger = { workspace = true }
+rolodex-middleware = { workspace = true }
+serde = { workspace = true }
+tokio = { workspace = true, features = ["io-util", "sync"] }
+tower = { workspace = true, features = ["util"] }
+tracing = { workspace = true }
+uuid = { workspace = true }
+
+[dev-dependencies]
+async-trait = { workspace = true }
+http-body-util = { workspace = true }
+serde_json = { workspace = true }
+
 [lints]
 workspace = true
-
-[dependencies]
-uuid.workspace = true
-sqlx.workspace = true
-rolodex-database = { path = "../../packages/database" }
-axum = "0.8.9"
-tokio = { version = "1", features = ["macros","rt-multi-thread","signal","net","time","sync"] }
-serde = { version = "1", features = ["derive"] }
-subtle = "2"
-tracing = "0.1"
-tracing-subscriber = "0.3"
