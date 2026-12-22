@@ -11,12 +11,13 @@ license.workspace = true
 async-trait = { workspace = true }
 rolodex-core = { workspace = true }
 rolodex-logger = { workspace = true }
+rsauth = { workspace = true, features = ["migrate"] }
 sqlx = { workspace = true, features = [
   "macros",
   "migrate",
   "postgres",
   "runtime-tokio",
-  "tls-rustls-ring-webpki",
+  "tls-rustls-aws-lc-rs",
   "uuid",
 ] }
 thiserror = { workspace = true }

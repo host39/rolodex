@@ -48,10 +48,11 @@ impl Default for Limits {
 }
 
 /// Serves `app` on `listener` until `shutdown` resolves, then gives open requests
-/// [`Limits::shutdown`] to finish and drops the rest, so a stuck request or a slow client cannot
-/// keep the process alive.
+/// [`Limits::shutdown`] to finish and drops the rest, so a stream or a slow client cannot keep
+/// the process alive.
 ///
-/// Each request carries its peer as `ConnectInfo<SocketAddr>`.
+/// Each request carries its peer as `ConnectInfo<SocketAddr>`, which rsauth's limits per address
+/// read.
 pub async fn serve(
     listener: TcpListener,
     app: Router,

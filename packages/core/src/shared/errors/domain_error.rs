@@ -55,6 +55,10 @@ pub enum DomainError {
         context: Context,
     },
 
+    /// The request was built on data that has changed since. Maps to 409.
+    #[error("{message}")]
+    Conflict { message: String, code: String },
+
     /// Infrastructure failure. Maps to 500. `key` is a dotted log key, never shown to clients.
     #[error("{key}")]
     Internal {
@@ -103,6 +107,13 @@ impl DomainError {
         }
     }
 
+    pub fn conflict(message: impl Into<String>, code: impl Into<String>) -> Self {
+        Self::Conflict {
+            message: message.into(),
+            code: code.into(),
+        }
+    }
+
     /// Wraps an infrastructure failure under a dotted log key.
     pub fn internal(key: impl Into<String>, source: impl Into<BoxError>) -> Self {
         Self::Internal {
@@ -121,7 +132,8 @@ impl DomainError {
     }
 
     /// Adds a context entry. [`DomainError::EntityNotFound`] and [`DomainError::Internal`] build
-    /// their context from their own fields and ignore this.
+    /// their context from their own fields and ignore this,
+    /// and so does [`DomainError::Conflict`].
     #[must_use]
     pub fn with_context(mut self, key: impl Into<String>, value: impl Into<Value>) -> Self {
         match &mut self {
@@ -131,7 +143,7 @@ impl DomainError {
             | Self::BusinessRule { context, .. } => {
                 context.insert(key.into(), value.into());
             }
-            Self::EntityNotFound { .. } | Self::Internal { .. } => {}
+            Self::EntityNotFound { .. } | Self::Conflict { .. } | Self::Internal { .. } => {}
         }
         self
     }
@@ -139,7 +151,7 @@ impl DomainError {
     /// Machine-readable error code for clients and log filters.
     pub fn code(&self) -> &str {
         match self {
-            Self::Domain { code, .. } => code,
+            Self::Domain { code, .. } | Self::Conflict { code, .. } => code,
             Self::EntityNotFound { .. } => "ENTITY_NOT_FOUND",
             Self::Validation { .. } => "VALIDATION_ERROR",
             Self::Forbidden { .. } => "FORBIDDEN",
@@ -162,7 +174,7 @@ impl DomainError {
                 ("entityName".to_owned(), Value::from(entity_name.as_str())),
                 ("entityId".to_owned(), Value::from(entity_id.as_str())),
             ]),
-            Self::Internal { .. } => Context::new(),
+            Self::Conflict { .. } | Self::Internal { .. } => Context::new(),
         }
     }
 }

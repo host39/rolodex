@@ -1,0 +1,224 @@
+//! What the screens show and change. The rules are in `rolodex-domain`.
+
+use std::collections::HashMap;
+
+use jiff::civil::Date;
+use rolodex_domain::{
+    Changes, Connection, Contact, Duplicate, Entry, Facets, Filters, Occurrence, PAIRS, connect,
+    duplicates, facets, merge, plan_merge, read_proposal, upcoming_dates,
+};
+use serde::Serialize;
+use serde_json::{Map, Value};
+use uuid::Uuid;
+
+use crate::device::Device;
+use crate::error::{ClientError, Outcome};
+use crate::files::random_id;
+use crate::state::{Client, State};
+
+/// A contact with its id and revision.
+#[derive(Clone, Debug, Serialize)]
+pub struct ContactView {
+    pub id: Uuid,
+    pub revision: i64,
+    pub data: Contact,
+    /// The file to show for the contact: the small copy of the first photo, if there is one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub photo: Option<Uuid>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub upcoming: Option<Vec<Occurrence>>,
+}
+
+impl ContactView {
+    fn new(id: Uuid, entry: &Entry) -> Self {
+        Self {
+            id,
+            revision: entry.revision,
+            photo: entry
+                .contact
+                .photos
+                .first()
+                .map(|photo| photo.preview.unwrap_or(photo.id)),
+            data: entry.contact.clone(),
+            upcoming: None,
+        }
+    }
+
+    /// Without what only the page of the contact shows.
+    fn summarize(id: Uuid, entry: &Entry) -> Self {
+        let mut view = Self::new(id, entry);
+        view.data.notes = None;
+        view.data.photos.clear();
+        view.data.attachments.clear();
+        view
+    }
+}
+
+/// Everybody who is not archived, and what the filters offer.
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Overview {
+    pub records: Vec<ContactView>,
+    pub links: HashMap<Uuid, Vec<Connection>>,
+    pub facets: Facets,
+    pub duplicates: Vec<Duplicate>,
+    pub relationship_pairs: [(&'static str, &'static str); PAIRS.len()],
+}
+
+/// What a merge would do, for the person to confirm.
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MergeReview {
+    /// Fields of the first contact that change.
+    pub changes: Map<String, Value>,
+    pub conflicts: Vec<String>,
+    pub primary_revision: i64,
+    pub secondary_revision: i64,
+}
+
+/// What an assistant suggests, for the person to confirm.
+#[derive(Clone, Debug, Serialize)]
+pub struct ProposalReview {
+    pub id: Uuid,
+    pub name: String,
+    pub current: Map<String, Value>,
+    pub changes: Changes,
+}
+
+fn to_fields(contact: &Contact) -> Outcome<Map<String, Value>> {
+    match serde_json::to_value(contact) {
+        Ok(Value::Object(fields)) => Ok(fields),
+        _ => Err(ClientError::NotUnderstood),
+    }
+}
+
+impl State {
+    fn read(&self, id: Uuid) -> Outcome<ContactView> {
+        self.key()?;
+        Ok(ContactView::new(id, self.book.get(id)?))
+    }
+}
+
+impl<D: Device> Client<D> {
+    pub fn read_overview(&self) -> Outcome<Overview> {
+        let state = self.state.borrow();
+        state.key()?;
+        let book = &state.book;
+        let found = book.search(&Filters::default(), Date::MIN, 1)?;
+        Ok(Overview {
+            records: found
+                .into_iter()
+                .map(|(id, entry)| ContactView::summarize(id, entry))
+                .collect(),
+            links: connect(book.active()),
+            facets: facets(book.active().map(|(_, entry)| &entry.contact)),
+            duplicates: duplicates(book),
+            relationship_pairs: PAIRS,
+        })
+    }
+
+    /// Matching contacts by name. `days` is how far a filter for coming dates looks ahead.
+    pub fn search(&self, filters: &Filters, today: Date, days: u32) -> Outcome<Vec<ContactView>> {
+        let state = self.state.borrow();
+        state.key()?;
+        state
+            .book
+            .search(filters, today, days)?
+            .into_iter()
+            .map(|(id, entry)| {
+                let mut view = ContactView::summarize(id, entry);
+                if filters.upcoming == Some(true) {
+                    view.upcoming = Some(upcoming_dates(&entry.contact, today, days)?);
+                }
+                Ok(view)
+            })
+            .collect()
+    }
+
+    pub fn read_contact(&self, id: Uuid) -> Outcome<ContactView> {
+        self.state.borrow().read(id)
+    }
+
+    pub async fn create_contact(&self, fields: Changes) -> Outcome<ContactView> {
+        let id = random_id();
+        let write = self.state.borrow().book.create(id, fields)?;
+        self.store(vec![write]).await?;
+        self.read_contact(id)
+    }
+
+    pub async fn update_contact(
+        &self,
+        id: Uuid,
+        revision: i64,
+        changes: Changes,
+        today: Date,
+    ) -> Outcome<ContactView> {
+        let write = self
+            .state
+            .borrow()
+            .book
+            .update(id, revision, changes, today)?;
+        self.store(vec![write]).await?;
+        self.read_contact(id)
+    }
+
+    /// Deletes an archived contact with its photos and files.
+    pub async fn delete_contact(&self, id: Uuid, revision: i64) -> Outcome<()> {
+        let write = self.state.borrow().book.delete(id, revision)?;
+        self.store(vec![write]).await
+    }
+
+    pub fn review_merge(&self, primary: Uuid, secondary: Uuid) -> Outcome<MergeReview> {
+        let state = self.state.borrow();
+        state.key()?;
+        let plan = plan_merge(&state.book, primary, secondary)?;
+        let first = state.book.get(primary)?;
+        let before = to_fields(&first.contact)?;
+        let mut changes = to_fields(&plan.merged)?;
+        changes.retain(|field, value| before.get(field) != Some(value));
+        Ok(MergeReview {
+            changes,
+            conflicts: plan.conflicts,
+            primary_revision: first.revision,
+            secondary_revision: state.book.get(secondary)?.revision,
+        })
+    }
+
+    /// Merges two contacts as the person reviewed them, each with its revision.
+    pub async fn merge_contacts(
+        &self,
+        primary: (Uuid, i64),
+        secondary: (Uuid, i64),
+        today: Date,
+    ) -> Outcome<ContactView> {
+        let writes = merge(&self.state.borrow().book, primary, secondary, today)?;
+        self.store(writes).await?;
+        self.read_contact(primary.0)
+    }
+
+    pub fn review_proposal(&self, text: &str, today: Date) -> Outcome<ProposalReview> {
+        let proposal = read_proposal(text)?;
+        let state = self.state.borrow();
+        state.key()?;
+        let changes = proposal.changes;
+        // Finds out now whether it could be saved.
+        state
+            .book
+            .update(proposal.id, proposal.revision, changes.clone(), today)?;
+        let contact = &state.book.get(proposal.id)?.contact;
+        let mut current = to_fields(contact)?;
+        current.retain(|field, _| changes.contains_key(field));
+        Ok(ProposalReview {
+            id: proposal.id,
+            name: contact.name.clone(),
+            current,
+            changes,
+        })
+    }
+
+    pub async fn apply_proposal(&self, text: &str, today: Date) -> Outcome<ContactView> {
+        let proposal = read_proposal(text)?;
+        self.update_contact(proposal.id, proposal.revision, proposal.changes, today)
+            .await
+    }
+}

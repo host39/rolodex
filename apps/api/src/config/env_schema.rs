@@ -1,111 +1,183 @@
 //! API configuration parsed from environment variables. See `docs/env.md`.
 
-use std::fmt;
+use std::path::PathBuf;
 
 use rolodex_core::{Environment, LogLevel};
 use rolodex_database::{DbConfig, Env, EnvError, EnvParser};
+use rolodex_middleware::origin;
 
-/// Shortest bearer token the server accepts.
-const MIN_TOKEN: usize = 32;
-
-/// `Debug` hides the token.
-#[derive(Clone, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct AppConfig {
     pub environment: Environment,
-    pub bind: String,
+    pub host: String,
+    pub port: u16,
     pub log_level: LogLevel,
     pub auto_migrate: bool,
-    pub token: String,
+    /// Exact origins browsers may call the API from, besides localhost in `local`.
+    pub cors_allowed_origins: Vec<String>,
+    /// The built web app (`apps/web/dist`). Without it the server only has its API.
+    pub web_dir: Option<PathBuf>,
+    /// Most bytes that one account can store.
+    pub account_storage: u64,
     pub db: DbConfig,
 }
 
 impl AppConfig {
     pub fn parse(env: &Env) -> Result<Self, EnvError> {
         let mut parser = EnvParser::new(env);
-        let environment = parser.parse_or("ENVIRONMENT", Environment::Production);
-        let bind = bind_address(env);
-        let log_level = parser.parse_or("LOG_LEVEL", LogLevel::Warn);
+        let environment = parser.parse::<Environment>("ENVIRONMENT");
+        let host = parser
+            .optional("HOST")
+            .unwrap_or_else(|| "127.0.0.1".to_owned());
+        let port = parser.parse_or::<u16>("PORT", 3000);
+        let log_level = parser.parse_or("LOG_LEVEL", LogLevel::Info);
         let auto_migrate = parser.parse_or("AUTO_MIGRATE", true);
-        let token = parser.required("ROLODEX_TOKEN");
-        if token.len() < MIN_TOKEN || !token.bytes().all(|byte| byte.is_ascii_graphic()) {
-            parser.reject("ROLODEX_TOKEN");
+        let cors_entries = parser
+            .optional("CORS_ALLOWED_ORIGINS")
+            .map(|value| comma_list(&value))
+            .unwrap_or_default();
+        let cors_allowed_origins: Vec<String> = cors_entries
+            .iter()
+            .filter_map(|entry| origin(entry))
+            .collect();
+
+        let web_dir = parser.optional("WEB_DIR").map(PathBuf::from);
+        // Found at the start instead of with the first visitor.
+        if web_dir
+            .as_ref()
+            .is_some_and(|dir| !dir.join("index.html").is_file())
+        {
+            parser.reject("WEB_DIR");
+        }
+
+        let account_storage = parser.parse_or::<u64>("ACCOUNT_STORAGE_MB", 2048);
+        if account_storage == 0 {
+            parser.reject("ACCOUNT_STORAGE_MB");
+        }
+        if port == 0 {
+            parser.reject("PORT");
+        }
+        // One bad entry refuses the whole list, so a typo never narrows or widens it unnoticed.
+        if cors_allowed_origins.len() != cors_entries.len() {
+            parser.reject("CORS_ALLOWED_ORIGINS");
         }
         parser.finish("api.config.env.invalid")?;
 
         Ok(Self {
             environment,
-            bind,
+            host,
+            port,
             log_level,
             auto_migrate,
-            token,
+            cors_allowed_origins,
+            web_dir,
+            account_storage: account_storage.saturating_mul(1024 * 1024),
             db: DbConfig::parse(env)?,
         })
     }
 }
 
-/// `BIND`, also read on its own by `server probe`, which needs no other setting.
-pub fn bind_address(env: &Env) -> String {
-    env.get("BIND").unwrap_or("127.0.0.1:3000").to_owned()
-}
-
-impl fmt::Debug for AppConfig {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter
-            .debug_struct("AppConfig")
-            .field("environment", &self.environment)
-            .field("bind", &self.bind)
-            .field("log_level", &self.log_level)
-            .field("auto_migrate", &self.auto_migrate)
-            .field("db", &self.db)
-            .finish_non_exhaustive()
-    }
+fn comma_list(value: &str) -> Vec<String> {
+    value
+        .split(',')
+        .map(str::trim)
+        .filter(|entry| !entry.is_empty())
+        .map(str::to_owned)
+        .collect()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    const TOKEN: &str = "0123456789abcdef0123456789abcdef";
+    const DB: [(&str, &str); 5] = [
+        ("DB_HOST", "localhost"),
+        ("DB_PORT", "5432"),
+        ("DB_NAME", "rolodex"),
+        ("DB_USER", "postgres"),
+        ("DB_PASSWORD", "postgres"),
+    ];
 
     fn env(extra: &[(&str, &str)]) -> Env {
-        [
-            ("DATABASE_URL", "postgres://postgres:db-secret@localhost/x"),
-            ("ROLODEX_TOKEN", TOKEN),
-        ]
-        .iter()
-        .chain(extra)
-        .map(|(name, value)| ((*name).to_owned(), (*value).to_owned()))
-        .collect()
+        DB.iter()
+            .chain(extra)
+            .map(|(name, value)| ((*name).to_owned(), (*value).to_owned()))
+            .collect()
     }
 
     #[test]
     fn applies_defaults() {
-        let config = AppConfig::parse(&env(&[])).expect("valid");
-        assert_eq!(config.environment, Environment::Production);
-        assert_eq!(config.bind, "127.0.0.1:3000");
-        assert_eq!(config.log_level, LogLevel::Warn);
+        let config = AppConfig::parse(&env(&[("ENVIRONMENT", "local")])).expect("valid");
+        assert_eq!(config.host, "127.0.0.1");
+        assert_eq!(config.port, 3000);
+        assert_eq!(config.log_level, LogLevel::Info);
         assert!(config.auto_migrate);
+        assert!(config.cors_allowed_origins.is_empty());
     }
 
     #[test]
-    fn hides_secrets_from_debug() {
-        let printed = format!("{:?}", AppConfig::parse(&env(&[])).expect("valid"));
-        assert!(!printed.contains(TOKEN), "{printed}");
-        assert!(!printed.contains("db-secret"), "{printed}");
-    }
-
-    #[test]
-    fn refuses_weak_tokens() {
-        let spaced = "0123456789abcdef 123456789abcdef";
-        for token in ["", "weak", spaced] {
-            let error = AppConfig::parse(&env(&[("ROLODEX_TOKEN", token)])).expect_err("refused");
-            assert_eq!(error.fields, vec!["ROLODEX_TOKEN"], "{token}");
-        }
+    fn parses_auto_migrate() {
+        let parse = |value| {
+            AppConfig::parse(&env(&[
+                ("ENVIRONMENT", "production"),
+                ("AUTO_MIGRATE", value),
+            ]))
+        };
+        assert!(parse("true").expect("enabled").auto_migrate);
+        assert!(!parse("false").expect("manual mode").auto_migrate);
+        assert_eq!(
+            parse("never").expect_err("invalid").fields,
+            ["AUTO_MIGRATE"]
+        );
     }
 
     #[test]
     fn reports_invalid_values() {
-        let error = AppConfig::parse(&env(&[("AUTO_MIGRATE", "never")])).expect_err("invalid");
-        assert_eq!(error.fields, vec!["AUTO_MIGRATE"]);
+        let error = AppConfig::parse(&env(&[
+            ("ENVIRONMENT", "qa"),
+            ("PORT", "http"),
+            ("LOG_LEVEL", "loud"),
+        ]))
+        .expect_err("invalid");
+        assert_eq!(error.fields, vec!["ENVIRONMENT", "PORT", "LOG_LEVEL"]);
+    }
+
+    #[test]
+    fn refuses_a_folder_without_the_web_app() {
+        let error = AppConfig::parse(&env(&[
+            ("ENVIRONMENT", "local"),
+            ("WEB_DIR", "/nonexistent"),
+        ]))
+        .expect_err("refused");
+        assert_eq!(error.fields, ["WEB_DIR"]);
+    }
+
+    #[test]
+    fn splits_cors_origins() {
+        let config = AppConfig::parse(&env(&[
+            ("ENVIRONMENT", "local"),
+            (
+                "CORS_ALLOWED_ORIGINS",
+                "https://app.example.com, tauri://localhost,",
+            ),
+        ]))
+        .expect("valid");
+        assert_eq!(
+            config.cors_allowed_origins,
+            vec!["https://app.example.com", "tauri://localhost"]
+        );
+    }
+
+    #[test]
+    fn refuses_cors_entries_that_are_not_origins() {
+        let error = AppConfig::parse(&env(&[
+            ("ENVIRONMENT", "local"),
+            (
+                "CORS_ALLOWED_ORIGINS",
+                "https://app.example.com,.example.org",
+            ),
+        ]))
+        .expect_err("refused");
+        assert_eq!(error.fields, vec!["CORS_ALLOWED_ORIGINS"]);
     }
 }

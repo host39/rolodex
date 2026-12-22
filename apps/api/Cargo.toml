@@ -1,6 +1,6 @@
 [package]
 name = "rolodex-api"
-description = "axum HTTP server of the vault, with migration and health-probe commands."
+description = "The server: accounts, encrypted records and files, and the web app."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -11,20 +11,28 @@ license.workspace = true
 axum = { workspace = true }
 hyper = { workspace = true, features = ["http1", "server"] }
 hyper-util = { workspace = true, features = ["http1", "server-graceful", "service", "tokio"] }
+rolodex-contracts = { workspace = true }
 rolodex-core = { workspace = true }
 rolodex-database = { workspace = true }
 rolodex-logger = { workspace = true }
 rolodex-middleware = { workspace = true }
-serde = { workspace = true }
+rsauth = { workspace = true, features = ["axum", "oidc", "password", "postgres"] }
+# One provider for every TLS client: hybrid post-quantum key exchange first.
+rustls = { workspace = true, features = ["aws_lc_rs", "prefer-post-quantum", "std"] }
 tokio = { workspace = true, features = ["io-util", "sync"] }
 tower = { workspace = true, features = ["util"] }
+tower-http = { workspace = true, features = ["fs", "set-header"] }
 tracing = { workspace = true }
 uuid = { workspace = true }
 
 [dev-dependencies]
-async-trait = { workspace = true }
 http-body-util = { workspace = true }
+jiff = { workspace = true }
+rolodex-client = { workspace = true }
+rolodex-domain = { workspace = true }
+rsauth = { workspace = true, features = ["testing", "vault-os"] }
 serde_json = { workspace = true }
+sqlx = { workspace = true, features = ["macros", "migrate", "postgres", "runtime-tokio"] }
 
 [lints]
 workspace = true

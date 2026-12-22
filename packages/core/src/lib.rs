@@ -1,6 +1,6 @@
 //! Domain layer: entities, services, repository ports, and shared errors.
 //!
-//! The vault keeps opaque records: the domain knows their ids, revisions, and ciphertext length,
+//! Records and files arrive encrypted: the domain knows their ids, revisions, sizes and keys' ids,
 //! never their contents. See `docs/adr/001-domain-driven-design.md`.
 //!
 //! This crate must not depend on HTTP, database, or logging implementations.
@@ -10,7 +10,8 @@ pub mod ports;
 pub mod shared;
 
 pub use crate::domains::records::{
-    ExpectedRevision, MIN_CIPHERTEXT, Record, RecordRepository, RecordService, RecordVersion,
+    Accepted, Cursor, Limits, Outdated, Page, Record, RecordRepository, RecordService, Sealed,
+    StoredFile, Write,
 };
 // Ports (interfaces implemented by adapters in other crates)
 pub use crate::ports::logger::LogLevel;

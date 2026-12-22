@@ -1,5 +1,3 @@
-//! The template keeps this body in `packages/contracts`; here only the Rust API reads it.
-
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};

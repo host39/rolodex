@@ -1,9 +1,8 @@
-//! One structured log line per request, with the matched route instead of the raw path: a path
-//! carries a record id.
+//! One structured log line per request. The query string stays out: it can carry tokens.
 
 use std::time::Instant;
 
-use axum::extract::{MatchedPath, Request};
+use axum::extract::Request;
 use axum::middleware::Next;
 use axum::response::Response;
 
@@ -11,7 +10,7 @@ use crate::request_id;
 
 pub async fn request_logger(request: Request, next: Next) -> Response {
     let method = request.method().to_string();
-    let path = request.extensions().get::<MatchedPath>().cloned();
+    let path = request.uri().path().to_owned();
     let start = Instant::now();
 
     let response = next.run(request).await;
@@ -19,7 +18,6 @@ pub async fn request_logger(request: Request, next: Next) -> Response {
     let duration_ms = u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX);
     let status = response.status().as_u16();
     let request_id = request_id::current();
-    let path = path.as_ref().map(MatchedPath::as_str);
     let request_id = request_id.as_deref();
 
     match status {

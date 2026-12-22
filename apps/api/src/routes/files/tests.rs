@@ -1,0 +1,134 @@
+use axum::http::StatusCode;
+use rolodex_core::RecordRepository;
+use rolodex_database::operations::migrate;
+use rolodex_database::{DbPool, SqlxRecordRepository};
+use rsauth::vault::Keys;
+use serde_json::{Value, json};
+use uuid::Uuid;
+
+use crate::helpers::testing::{Device, app_on, app_on_with, config, seal_file};
+
+fn write(id: Uuid, revision: i64, keys: &Keys, files: &[Uuid]) -> Value {
+    let body = json!({ "kid": keys.kid().to_string(), "sealed": "AQID" });
+    json!({ "id": id, "revision": revision, "body": body, "files": files })
+}
+
+async fn exists(device: &Device, id: Uuid) -> bool {
+    device.get(&format!("/api/v1/files/{id}")).await.status == StatusCode::OK
+}
+
+async fn upload(device: &Device, keys: &Keys) -> Uuid {
+    let id = Uuid::new_v4();
+    let stored = device.upload(id, keys, seal_file(keys, id, b"photo")).await;
+    assert_eq!(stored.status, StatusCode::NO_CONTENT, "{}", stored.text);
+    id
+}
+
+#[sqlx::test(migrations = false)]
+#[ignore = "requires Postgres; see the local checks in CLAUDE.md"]
+async fn a_file_lives_as_long_as_a_record_names_it(db: DbPool) {
+    migrate::prepare(&db, true).await.expect("migrated");
+    let device = Device::sign_up(&app_on(db).await, "ada").await;
+    let keys = device.encrypt().await;
+    let (one, two) = (Uuid::new_v4(), Uuid::new_v4());
+    let photo = upload(&device, &keys).await;
+    let other = upload(&device, &keys).await;
+    device.write(&[write(one, 0, &keys, &[photo, other])]).await;
+    device.write(&[write(two, 0, &keys, &[])]).await;
+
+    // An edit that keeps one of them.
+    device.write(&[write(one, 1, &keys, &[photo])]).await;
+    assert!(exists(&device, photo).await);
+    assert!(!exists(&device, other).await);
+    // A merge moves the photo and deletes where it came from.
+    let deletion = json!({ "id": one, "revision": 3, "body": null });
+    let merged = device
+        .write(&[deletion, write(two, 2, &keys, &[photo])])
+        .await;
+    assert_eq!(merged.status, StatusCode::OK, "{}", merged.text);
+    assert!(exists(&device, photo).await);
+    let deletion = json!({ "id": two, "revision": 5, "body": null });
+    device.write(&[deletion]).await;
+    assert!(!exists(&device, photo).await);
+}
+
+#[sqlx::test(migrations = false)]
+#[ignore = "requires Postgres; see the local checks in CLAUDE.md"]
+async fn a_stored_file_changes_only_with_the_key(db: DbPool) {
+    migrate::prepare(&db, true).await.expect("migrated");
+    let device = Device::sign_up(&app_on(db).await, "ada").await;
+    let keys = device.encrypt().await;
+    let id = upload(&device, &keys).await;
+    // The answer of an upload can get lost, so it can be sent again.
+    let again = device
+        .upload(id, &keys, seal_file(&keys, id, b"photo"))
+        .await;
+    assert_eq!(again.status, StatusCode::NO_CONTENT);
+    device
+        .write(&[write(Uuid::new_v4(), 0, &keys, &[id])])
+        .await;
+    let refused = device
+        .upload(id, &keys, seal_file(&keys, id, b"other"))
+        .await;
+    assert_eq!(refused.body["code"], "FILE_EXISTS");
+
+    let fresh = device.rotate(&keys).await;
+    let outdated = device.get("/api/v1/outdated").await;
+    assert_eq!(outdated.body["files"], json!([{ "id": id }]));
+    assert_eq!(outdated.body["records"][0]["revision"], json!(1));
+    let old = device
+        .upload(id, &keys, seal_file(&keys, id, b"photo"))
+        .await;
+    assert_eq!(old.body["code"], "ENCRYPTION_KEY_REPLACED");
+    let renewed = device
+        .upload(id, &fresh, seal_file(&fresh, id, b"photo"))
+        .await;
+    assert_eq!(renewed.status, StatusCode::NO_CONTENT);
+    let outdated = device.get("/api/v1/outdated").await;
+    assert_eq!(outdated.body["files"], json!([]));
+    assert!(exists(&device, id).await);
+}
+
+#[sqlx::test(migrations = false)]
+#[ignore = "requires Postgres; see the local checks in CLAUDE.md"]
+async fn an_account_has_a_limit(db: DbPool) {
+    migrate::prepare(&db, true).await.expect("migrated");
+    let mut config = config();
+    config.account_storage = 1000;
+    let device = Device::sign_up(&app_on_with(db, config).await, "ada").await;
+    let keys = device.encrypt().await;
+    let id = upload(&device, &keys).await;
+    let record = Uuid::new_v4();
+    device.write(&[write(record, 0, &keys, &[id])]).await;
+    let big = Uuid::new_v4();
+    let full = device
+        .upload(big, &keys, seal_file(&keys, big, &[7; 1000]))
+        .await;
+    assert_eq!(full.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(full.body["code"], "STORAGE_FULL");
+    assert!(!exists(&device, big).await);
+    let deletion = json!({ "id": record, "revision": 1, "body": null });
+    assert_eq!(device.write(&[deletion]).await.status, StatusCode::OK);
+}
+
+#[sqlx::test(migrations = false)]
+#[ignore = "requires Postgres; see the local checks in CLAUDE.md"]
+async fn an_abandoned_upload_goes_after_a_day(db: DbPool) {
+    migrate::prepare(&db, true).await.expect("migrated");
+    let device = Device::sign_up(&app_on(db.clone()).await, "ada").await;
+    let keys = device.encrypt().await;
+    let kept = upload(&device, &keys).await;
+    let abandoned = upload(&device, &keys).await;
+    device
+        .write(&[write(Uuid::new_v4(), 0, &keys, &[kept])])
+        .await;
+    let records = SqlxRecordRepository::new(db.clone());
+    assert_eq!(records.purge_files().await.expect("purged"), 0);
+    sqlx::query("UPDATE files SET stored_at = now() - interval '25 hours'")
+        .execute(&db)
+        .await
+        .expect("aged");
+    assert_eq!(records.purge_files().await.expect("purged"), 1);
+    assert!(exists(&device, kept).await);
+    assert!(!exists(&device, abandoned).await);
+}

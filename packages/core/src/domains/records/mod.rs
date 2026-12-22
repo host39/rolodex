@@ -1,11 +1,11 @@
-//! Encrypted records and the revision rule that guards every change.
+//! Encrypted records and files (`docs/sync.md`).
 
-pub mod entities;
-pub mod repositories;
-pub mod services;
+mod entities;
+mod repository;
+mod service;
 
 pub use crate::domains::records::entities::{
-    ExpectedRevision, MIN_CIPHERTEXT, Record, RecordVersion,
+    Accepted, Cursor, Outdated, Page, Record, Sealed, StoredFile, Write,
 };
-pub use crate::domains::records::repositories::RecordRepository;
-pub use crate::domains::records::services::RecordService;
+pub use crate::domains::records::repository::RecordRepository;
+pub use crate::domains::records::service::{Limits, RecordService};

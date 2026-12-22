@@ -10,7 +10,11 @@ use crate::types::DbPool;
 
 static MIGRATOR: Migrator = sqlx::migrate!("./migrations");
 
+/// RSAuth owns the `auth` schema and its history. It checks them itself when it is built.
 pub async fn prepare(pool: &DbPool, auto_migrate: bool) -> Result<(), BoxError> {
+    if auto_migrate {
+        rsauth::migrate(pool).await?;
+    }
     reconcile(pool, &MIGRATOR, auto_migrate).await?;
     tracing::info!(auto_migrate, "database.migrations.ready");
     Ok(())
@@ -60,7 +64,7 @@ mod tests {
         // Keep both migration history and the fixture private to a single session.
         let pool = pool_options(&config)
             .max_connections(1)
-            .connect_with(connect_options(&config)?.options([("search_path", "pg_temp")]))
+            .connect_with(connect_options(&config).options([("search_path", "pg_temp")]))
             .await?;
         let migration = |kind, sql: &'static str| {
             Migration::new(1, "fixture".into(), kind, sql.into_sql_str(), false)
