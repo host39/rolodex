@@ -1,8 +1,6 @@
 [workspace]
 resolver = "3"
 members = ["apps/api", "packages/*"]
-# The Tauri app is its own workspace (`apps/dap/README.md`).
-exclude = ["apps/dap"]
 
 [workspace.package]
 version = "0.0.0"

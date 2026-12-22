@@ -1,0 +1,26 @@
+# ADR-002: Accounts and End-to-End Encryption on Every Device
+
+## Status
+
+Accepted
+
+## Context
+
+Rolodex always encrypted contacts, but in one Python client with one key file and one token that had to be copied to each device by hand. There was no page to open from another computer, no way to replace the key and only one owner. The phone needed a Python runtime inside its app, and caller names went through a CardDAV server that could read them.
+
+## Decision
+
+- **Accounts and keys come from [RSAuth](https://github.com/atb00ker/rsauth).** It brings sign-in with OPAQUE, sessions, the key vault and the encryption of records and files. Rolodex writes no cryptography.
+- **Encryption is always on.** Contacts are about other people, and the server needs none of their details for anything it does. An account without a key cannot store anything. This leaves out a second path that would have to be built and tested, and the question of what is encrypted.
+- **One client in Rust.** `packages/domain` has the rules for contacts and `packages/client` what a device does. The browser runs them as WebAssembly, and installed apps can link them directly. A rule exists once.
+- **The server keeps files in PostgreSQL**, encrypted, so one backup has everything and a contact and its files change together.
+- **Revisions decide, never clocks.** A write names the revision that it replaces. When another device was faster, the person sees it instead of losing a change.
+- **No second layer on the server.** Its disk is expected to be encrypted. Another encryption of what is encrypted already would add keys to keep and protect nothing new. Only the display names of accounts are sealed, which RSAuth does.
+
+## Consequences
+
+- Whoever loses every way to unlock loses the contacts. The recovery key is shown before the first contact can be stored.
+- The server cannot search, find duplicates or remind anybody. Devices do that, and a device downloads all contacts once.
+- Ids, sizes, times and the number of contacts stay visible to the server. [Sync](../sync.md#who-can-read-what) has the full list.
+- The web app has to be trusted like the server that delivers it.
+- Contacts of the earlier single-owner vault move with an export from the earlier version and an import.

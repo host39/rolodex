@@ -7,7 +7,7 @@
     "useIgnoreFile": true
   },
   "files": {
-    "includes": ["**", "!**/target", "!apps/dap/gen", "!docs/brand"]
+    "includes": ["**", "!**/target", "!docs/brand"]
   },
   "formatter": {
     "enabled": true,

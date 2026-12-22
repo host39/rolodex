@@ -1,43 +1,50 @@
-# The self-hosted vault: Postgres and the API image. Start it from the repository root:
-#   docker compose -f deploy/compose.yml --env-file .env up -d --build
-# The project name keeps the volume that holds the vault.
+# The server and its database. docs/deployment-container.md explains the setup, HTTPS and backups.
 name: rolodex
 
 services:
-  database:
-    # The vault volume holds Postgres 17 files; a new major version needs a dump and restore.
-    image: postgres:17-alpine
+  postgres:
+    # The volume holds files of this major version. A new one needs a dump and restore.
+    image: postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
     restart: unless-stopped
     environment:
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set a random hex password}
       POSTGRES_DB: rolodex
+      POSTGRES_USER: rolodex
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?set it in .env}
     volumes:
-      - vault:/var/lib/postgresql/data
+      - postgres:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD", "pg_isready", "-U", "postgres", "-d", "rolodex"]
+      test: ["CMD-SHELL", "pg_isready -U rolodex -d rolodex"]
       interval: 5s
+      timeout: 5s
       retries: 10
-  api:
+
+  server:
+    image: rolodex-server
     build:
       context: ..
       dockerfile: apps/api/Dockerfile
     restart: unless-stopped
     read_only: true
-    cap_drop: [ALL]
-    security_opt: [no-new-privileges:true]
-    environment:
-      DATABASE_URL: postgres://postgres:${POSTGRES_PASSWORD}@database/rolodex
-      ROLODEX_TOKEN: ${ROLODEX_TOKEN:?Set a random bearer token}
-      AUTO_MIGRATE: ${AUTO_MIGRATE:-true}
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
     depends_on:
-      database:
+      postgres:
         condition: service_healthy
+    env_file: .env
+    environment:
+      ENVIRONMENT: production
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_NAME: rolodex
+      DB_USER: rolodex
+      # The database is only on the private network of these two containers.
+      DB_SSL: "false"
     ports:
-      - "127.0.0.1:3000:3000"
+      - "127.0.0.1:${SERVER_PORT:-3000}:3000"
     healthcheck:
       test: ["CMD", "/server", "probe"]
       interval: 10s
       timeout: 6s
 
 volumes:
-  vault:
+  postgres:

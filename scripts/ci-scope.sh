@@ -20,17 +20,13 @@ classify() (
   while IFS= read -r -d '' path; do
     case "$path" in
       *.md) markdown=true ;;
-      apps/api/Dockerfile|.dockerignore|apps/api/src/bin/*|packages/database/migrations/*|packages/database/build.rs|\
-      Cargo.lock|Cargo.toml|rust-toolchain.toml|apps/api/Cargo.toml|packages/*/Cargo.toml)
-        rust=true image=true ;;
-      # The desktop and Android apps have their own workflows (native.yml, android.yml).
-      apps/dap/*|apps/apk/*|scripts/android-emulator.sh) ;;
-      # The client's web service is what the browser tests stand in for.
-      apps/client/rolodex/web.py) rust=true web=true ;;
+      apps/api/Dockerfile|.dockerignore|deploy/*|scripts/test-deployment.sh) image=true ;;
+      Cargo.lock|Cargo.toml|rust-toolchain.toml|apps/api/Cargo.toml|packages/*/Cargo.toml|apps/api/src/bin/*|\
+      packages/database/migrations/*|packages/database/build.rs)
+        rust=true web=true image=true ;;
       apps/web/*) web=true ;;
-      apps/api/*|apps/client/*|packages/core/*|packages/database/*|packages/logger/*|packages/middleware/*|\
-      scripts/test_*.py|deploy/*|docker-compose.yml)
-        rust=true ;;
+      # The browser tests run against the real server, and the web app contains the client.
+      apps/api/*|packages/*|docker-compose.yml) rust=true web=true ;;
       rustfmt.toml) rust=true ;;
       *) return 1 ;;
     esac

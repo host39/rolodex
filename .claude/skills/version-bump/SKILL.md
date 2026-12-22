@@ -18,8 +18,6 @@ One version covers the whole repository. Change all of these together, in one co
 | `Cargo.toml` | `[workspace.package] version` (every workspace crate inherits it) |
 | `Cargo.lock` | Refreshed by `cargo check --workspace` after the change above; commit it |
 | `package.json`, `apps/web/package.json` | `"version"` |
-| `apps/client/pyproject.toml` | The Python client's `version` |
-| `apps/dap/Cargo.toml`, `apps/dap/Cargo.lock`, `apps/dap/tauri.conf.json` | The desktop app's version |
 | `CHANGELOG.md` | Rename `## [Unreleased]` to `## [X.Y.Z] - YYYY-MM-DD` and add a fresh empty `## [Unreleased]` above it; update the compare links at the bottom if the file has them |
 | `README.md`, `docs/`, `deploy/` | Any place that names the current version, such as an example image tag |
 

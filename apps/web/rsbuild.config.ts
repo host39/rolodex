@@ -12,9 +12,9 @@ export default defineConfig({
       referrer: "no-referrer",
     },
   },
-  // The local service only allows files from its own origin, so nothing may become a data URL.
+  // The server only allows files from its own origin, so nothing may become a data URL.
   output: { dataUriLimit: 0 },
-  server: { port: 4000 },
+  server: { port: 4000, proxy: { "/api": "http://127.0.0.1:3000" } },
   resolve: {
     alias: { "@web": path.join(import.meta.dirname, "src") },
   },

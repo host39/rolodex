@@ -48,7 +48,7 @@ Do **not** use dotted keys as client-facing `DomainError` messages. Use human-re
 
 ## Privacy
 
-The server stores ciphertext for one owner. Never log record bodies, record IDs, request paths (`request_logger` logs the matched route), the bearer token or the database URL.
+The server stores ciphertext. Never log record bodies, record or file IDs, request paths (`request_logger` logs the matched route), tokens, passwords or the database settings. Account IDs, counts and sizes are fine.
 
 ## Web
 

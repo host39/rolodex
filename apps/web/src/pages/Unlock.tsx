@@ -104,7 +104,6 @@ export function Unlock({
           label={way.field}
           type={kind === "recovery_key" ? "text" : "password"}
           required
-          // biome-ignore lint/a11y/noAutofocus: the only field on this page
           autoFocus
           spellCheck="false"
           autoComplete={way.autoComplete}

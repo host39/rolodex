@@ -10,7 +10,7 @@
 | Optional relationship graph after contact lists and details are usable | [#8](https://github.com/host39/rolodex/issues/8) |
 | Human-facing contact lists, detail, archive, editing and other designed screens | [#14](https://github.com/host39/rolodex/issues/14) |
 
-The cross-feature acceptance flow runs through records and relationships in #4, finding by meeting context and restoring in #5, and the phone data minimization and device checks in #6. The initial deployment targets a single owner on a self-hosted service. [#2](https://github.com/host39/rolodex/issues/2) tracks its starter conventions and verification.
+The cross-feature acceptance flow runs through records and relationships in #4, finding by meeting context and restoring in #5, and the phone data minimization and device checks in #6. A self-hosted server has accounts, for example for a household ([ADR-002](../adr/002-end-to-end-encryption.md)). [#2](https://github.com/host39/rolodex/issues/2) tracks its starter conventions and verification.
 
 ## Relationship Navigation Decision
 
