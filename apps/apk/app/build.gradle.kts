@@ -37,7 +37,10 @@ android {
     lint {
         warningsAsErrors = true
         abortOnError = true
-        disable += setOf("OldTargetApi", "GradleDependency", "AndroidGradlePluginVersion")
+        textReport = true
+        // The first three follow Dependabot, and the app does without the Kotlin extensions library.
+        disable +=
+            setOf("OldTargetApi", "GradleDependency", "AndroidGradlePluginVersion", "UseKtx")
     }
 }
 
@@ -48,7 +51,7 @@ dependencies {
 // The shared client without its command line tools, the phone's own cipher and image decoder in
 // place of the packages that have no Android build, and the built web app as package data.
 val phonePython = layout.buildDirectory.dir("phone-python")
-val gatherPython by tasks.registering(Sync::class) {
+val gatherPython = tasks.register<Sync>("gatherPython") {
     val web = file("../../web/dist")
     from("../../client") {
         include("rolodex/*.py")

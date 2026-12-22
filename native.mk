@@ -13,4 +13,4 @@ native-check:
 
 android:
 	pnpm --filter @rolodex/web build
-	cd apps/apk && ./gradlew --no-daemon --stacktrace :app:lintRelease :app:assembleRelease
+	cd apps/apk && ./gradlew :app:lintRelease :app:assembleRelease
