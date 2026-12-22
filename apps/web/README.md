@@ -2,13 +2,13 @@
 
 The browser interface runs on the trusted computer that holds the vault key. The Python client talks to your self-hosted vault over HTTPS, or over HTTP on loopback for local development. Use the browser interface on the same machine as the Python client.
 
-## Build and open
+## Build and Open
 
 From the repository root, after [setting up the client](../client/README.md):
 
 ```sh
-npm --prefix apps/web ci
-npm --prefix apps/web run build
+pnpm install
+pnpm --filter rolodex-web build
 python -m pip install ./apps/client
 rolodex-web --dist apps/web/dist
 ```
@@ -17,7 +17,7 @@ Open the printed loopback address and enter the local unlock code from the termi
 
 The local service sends decrypted contact details to the browser on loopback. Treat the local user account, browser, and its extensions as part of the trust boundary. Do not put the loopback service behind a reverse proxy. Use the separate vault API for remote encrypted storage.
 
-## Contact tools
+## Contact Tools
 
 - Filters and search use the same Python client as the command line. Move between List, Cards and Relationships without losing the active search.
 - The archive has its own search and restore actions. Updates check the original revision before replacing data.
