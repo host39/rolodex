@@ -1,0 +1,25 @@
+//! The rules for contacts, the same on every device. The crate does no IO: the clients hand it
+//! opened contacts, the date and new ids, and it answers with what to show or what to write.
+
+mod book;
+mod contact;
+mod dates;
+mod error;
+mod filters;
+mod interchange;
+mod relations;
+mod review;
+mod text;
+mod transfer;
+
+pub use crate::book::{Book, Changes, Entry, Write};
+pub use crate::contact::{Contact, Link, MAX_FILE, MAX_FILES, PHOTO_TYPES, StoredFile};
+pub use crate::dates::{MAX_WINDOW, Occurrence, upcoming_dates};
+pub use crate::error::{ContactError, Outcome};
+pub use crate::filters::{Facet, Facets, Filters, facets};
+pub use crate::relations::{Connection, PAIRS, connect};
+pub use crate::review::{Duplicate, MergePlan, duplicates, merge, plan_merge};
+pub use crate::transfer::{
+    Import, ImportedFile, MAX_CONTACTS, MAX_IMPORT, Preview, Selection, export_contact,
+    parse_import, select,
+};
