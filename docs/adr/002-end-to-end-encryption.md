@@ -14,7 +14,7 @@ Rolodex always encrypted contacts, but in one Python client with one key file an
 - **Encryption is always on.** Contacts are about other people, and the server needs none of their details for anything it does. An account without a key cannot store anything. This leaves out a second path that would have to be built and tested, and the question of what is encrypted.
 - **One client in Rust.** `packages/domain` has the rules for contacts and `packages/client` what a device does. The browser runs them as WebAssembly, and installed apps can link them directly. A rule exists once.
 - **The server keeps files in PostgreSQL**, encrypted, so one backup has everything and a contact and its files change together.
-- **Revisions decide, never clocks.** A write names the revision that it replaces. When another device was faster, the person sees it instead of losing a change.
+- **Revisions decide, never clocks.** A write names the revision that it replaces. When another device was faster, the person sees both versions and chooses. A change made without a connection waits on the device, encrypted, and goes through the same check.
 - **No second layer on the server.** Its disk is expected to be encrypted. Another encryption of what is encrypted already would add keys to keep and protect nothing new. Only the display names of accounts are sealed, which RSAuth does.
 
 ## Consequences

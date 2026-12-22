@@ -2,6 +2,7 @@ import type { Host } from "#wasm/rolodex.js";
 
 const KEY_HEADER = "x-key-id";
 const DATABASE = "rolodex";
+const STORES = ["accounts", "records", "waiting", "files"];
 /** Longest side of the small copy of a photo. */
 const PREVIEW = 256;
 
@@ -15,7 +16,7 @@ function connect() {
   return new Promise<IDBDatabase>((resolve, reject) => {
     const request = indexedDB.open(DATABASE, 1);
     request.onupgradeneeded = () => {
-      for (const store of ["accounts", "records", "files"]) request.result.createObjectStore(store);
+      for (const store of STORES) request.result.createObjectStore(store);
     };
     request.onsuccess = () => resolve(request.result);
     request.onerror = () => reject(request.error);
@@ -35,7 +36,7 @@ async function transact<Result>(
     throw reason;
   });
   return new Promise((resolve, reject) => {
-    const transaction = database.transaction(["accounts", "records", "files"], mode);
+    const transaction = database.transaction(STORES, mode);
     const last = steps((name) => transaction.objectStore(name));
     transaction.oncomplete = () => resolve(last?.result);
     transaction.onabort = () => reject(transaction.error ?? Error("Cannot Store in This Browser"));
@@ -86,6 +87,17 @@ export const browser: Host = {
       return undefined;
     });
   },
+  async loadWaiting(user) {
+    const writes = await transact("readonly", (store) => store("waiting").getAll(all(user)));
+    return JSON.stringify(writes ?? []);
+  },
+  async saveWaiting(user, writes, settled) {
+    await transact("readwrite", (store) => {
+      for (const write of JSON.parse(writes)) store("waiting").put(write, [user, write.id]);
+      for (const id of settled) store("waiting").delete([user, id]);
+      return undefined;
+    });
+  },
   loadFile: (user, id) => transact("readonly", (store) => store("files").get([user, id])),
   async saveFile(user, id, kid, content) {
     await transact("readwrite", (store) => store("files").put({ kid, content }, [user, id]));
@@ -99,8 +111,7 @@ export const browser: Host = {
   async forget(user) {
     await transact("readwrite", (store) => {
       store("accounts").delete(user);
-      store("records").delete(all(user));
-      store("files").delete(all(user));
+      for (const name of ["records", "waiting", "files"]) store(name).delete(all(user));
       return undefined;
     });
   },

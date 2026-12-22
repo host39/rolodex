@@ -41,16 +41,28 @@ fn check(content: &[u8]) -> Outcome<()> {
 }
 
 impl<D: Device> Client<D> {
+    /// Without a connection the file waits here, and goes with the contact that has it.
     async fn upload(&self, keys: &Keys, id: Uuid, content: &[u8]) -> Outcome<()> {
         let sealed = seal(keys, id, content)?;
         let kid = keys.kid().to_string();
+        let user_id = self.user_id()?;
         if sealed.len() <= KEPT {
-            let user_id = self.user_id()?;
             self.device.save_file(user_id, id, &kid, &sealed).await?;
         }
+        match self.put(id, &kid, sealed.clone()).await {
+            Err(ClientError::Unreachable) => {
+                self.device.save_file(user_id, id, &kid, &sealed).await?;
+                self.state.borrow_mut().uploads.insert(id);
+                self.save_meta().await
+            }
+            result => result,
+        }
+    }
+
+    async fn put(&self, id: Uuid, kid: &str, sealed: Vec<u8>) -> Outcome<()> {
         let path = format!("/api/v1/files/{id}");
         match self
-            .request(Method::Put, &path, true, Some(kid), sealed)
+            .request(Method::Put, &path, true, Some(kid.to_owned()), sealed)
             .await
         {
             Err(error) if error.has_code("ENCRYPTION_KEY_REPLACED") => {
@@ -59,6 +71,63 @@ impl<D: Device> Client<D> {
             }
             result => result.map(drop),
         }
+    }
+
+    /// Sends those of the files that wait here.
+    pub(crate) async fn send_files(&self, ids: &[Uuid]) -> Outcome<()> {
+        let user_id = self.user_id()?;
+        for id in ids {
+            let keys = {
+                let state = self.state.borrow();
+                if !state.uploads.contains(id) {
+                    continue;
+                }
+                state.keys.clone()
+            };
+            let current = keys.first().ok_or(ClientError::Locked)?;
+            let kept = self.device.load_file(user_id, *id).await?;
+            // A browser deletes what it keeps when the disk is full.
+            let (kid, sealed) = kept.ok_or(ClientError::Vault {
+                code: "FILE_LOST",
+                reason: "This Device Lost a File Before It Was Sent. Remove It From the Contact."
+                    .to_owned(),
+            })?;
+            let content = open(&keys, *id, &kid, &sealed)?;
+            let sealed = seal(current, *id, &content)?;
+            let is_large = sealed.len() > KEPT;
+            self.put(*id, &current.kid().to_string(), sealed).await?;
+            self.state.borrow_mut().uploads.remove(id);
+            self.save_meta().await?;
+            if is_large {
+                self.device.remove_files(user_id, &[*id]).await?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Deletes the copies that this device has of files.
+    pub(crate) async fn drop_files(&self, ids: &[Uuid]) -> Outcome<()> {
+        if ids.is_empty() {
+            return Ok(());
+        }
+        let before = self.state.borrow().uploads.len();
+        self.state
+            .borrow_mut()
+            .uploads
+            .retain(|id| !ids.contains(id));
+        if self.state.borrow().uploads.len() != before {
+            self.save_meta().await?;
+        }
+        Ok(self.device.remove_files(self.user_id()?, ids).await?)
+    }
+
+    /// Deletes files that were added without a connection and never saved with a contact.
+    pub(crate) async fn drop_unused_uploads(&self) -> Outcome<()> {
+        let unused = {
+            let state = self.state.borrow();
+            state.find_unused(state.uploads.iter().copied())
+        };
+        self.drop_files(&unused).await
     }
 
     /// Stores a photo with a small copy for the list. It belongs to a contact once one is saved

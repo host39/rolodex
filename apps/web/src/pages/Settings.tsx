@@ -369,7 +369,7 @@ export function Settings({
   ask,
   back,
   showSynced,
-  signOut,
+  askSignOut,
   isAdministrator,
 }: {
   vault: Vault;
@@ -378,7 +378,7 @@ export function Settings({
   ask: (question: Question) => void;
   back: () => void;
   showSynced: () => void;
-  signOut: () => Promise<void>;
+  askSignOut: () => void;
   isAdministrator: boolean;
 }) {
   const [section, setSection] = useState<(typeof SECTIONS)[number]>("General");
@@ -409,7 +409,7 @@ export function Settings({
           {section === "Fields and Labels" && <FieldsAndLabels vault={vault} />}
           {section === "Phone Sync" && <PhoneSync {...{ vault, preferences, set, showSynced }} />}
           {section === "Account and Encryption" && (
-            <Account {...{ ask, signOut }}>
+            <Account {...{ ask, askSignOut }}>
               <LockAfter {...{ preferences, set }} />
             </Account>
           )}

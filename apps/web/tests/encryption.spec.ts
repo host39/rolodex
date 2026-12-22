@@ -198,18 +198,51 @@ test("changes reach another device, and signing out deletes the copy", async ({
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
   await expect(page.getByRole("button", { name: "Unstar" })).toHaveCount(0);
 
-  // The other device goes offline, and Rolodex still finds and shows everybody.
-  await other.context().setOffline(true);
-  await press(other, "Open Charlie Lake");
-  await press(dialog(other, "Charlie Lake"), "Star");
-  await expect(other.getByRole("alert")).toHaveText(/Cannot Reach the Server/);
-  await other.context().setOffline(false);
-  await other.keyboard.press("Escape");
-
   await menu(other, "Sign Out");
+  await press(dialog(other, "Sign Out of This Device?"), "Sign Out");
   await expect(other.getByRole("button", { name: "Sign In" })).toBeVisible();
   expect((await readStorage(other)).slice(2)).toEqual([]);
   await expect(page.getByRole("button", { name: "Open Charlie Lake" })).toBeVisible();
+});
+
+test("changes without a connection are kept, and the person settles a conflict", async ({
+  page,
+  browser,
+}) => {
+  const { username } = await start(page);
+  const other = await newDevice(browser);
+  await signIn(other, username);
+  await expect(other.getByRole("button", { name: "Open Charlie Lake" })).toBeVisible();
+  const change = async (device: Page, email: string) => {
+    await press(device, "Open Charlie Lake");
+    await press(dialog(device, "Charlie Lake"), "Edit");
+    await device.getByLabel("Email").fill(email);
+    await press(device, "Save");
+    await expect(dialog(device, "Charlie Lake")).toContainText(email);
+    await device.keyboard.press("Escape");
+  };
+
+  await other.context().setOffline(true);
+  await change(other, "stars@example.org");
+  await expect(other.getByRole("status")).toHaveText(/1 Contact Will Be Sent/);
+  expect((await readStorage(other)).join()).not.toContain("stars@example.org");
+  await menu(other, "Sign Out");
+  await expect(other.getByRole("dialog")).toContainText("1 Change Did Not Reach the Server");
+  await press(other.getByRole("dialog"), "Cancel");
+
+  await change(page, "bread@example.org");
+  await other.context().setOffline(false);
+  await other.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(other.getByText("1 Contact Changed on Two Devices")).toBeVisible();
+  await press(other, "Review");
+  const conflict = other.getByRole("region", { name: "Charlie Lake" });
+  await expect(conflict).toContainText("bread@example.org");
+  await press(conflict, "Keep Mine");
+  await expect(other.getByText("No Contact Was Changed on Two Devices at Once")).toBeVisible();
+
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await press(page, "Open Charlie Lake");
+  await expect(dialog(page, "Charlie Lake")).toContainText("stars@example.org");
 });
 
 test("a changed password ends other sessions and still unlocks", async ({ page, browser }) => {

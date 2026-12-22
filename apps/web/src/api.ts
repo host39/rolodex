@@ -14,6 +14,7 @@ import type {
   Selection,
   SignedInDevice,
   StoredFile,
+  Unsent,
   Way,
   WayKind,
   Welcome,
@@ -134,6 +135,8 @@ export const keys = {
   async sync() {
     if (await run((client) => client.sync())) window.dispatchEvent(new Event(CHANGED));
   },
+  unsent: () => read<Unsent>((client) => client.unsent()),
+  settle: (id: string, keepMine: boolean) => run((client) => client.settle(id, keepMine)),
   countUnreadable: () => run((client) => client.countUnreadable()),
 };
 

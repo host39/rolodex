@@ -13,6 +13,7 @@ mod people;
 mod state;
 mod sync;
 mod transfer;
+mod waiting;
 
 pub use crate::account::{Session, SignUps, Welcome};
 pub use crate::contacts::{ContactView, MergeReview, Overview, ProposalReview};
@@ -23,3 +24,4 @@ pub use crate::keys::{Access, NewKey, Secret, Way, create_recovery_key};
 pub use crate::people::{Person, SignedInDevice};
 pub use crate::state::Client;
 pub use crate::sync::RECORD_LABEL;
+pub use crate::waiting::{Conflict, Unsent};
