@@ -3,7 +3,9 @@ packages:
 
 catalog:
   "@biomejs/biome": 2.6.11
+  "@types/node": ^26.6.12
   markdownlint-cli: 0.50.1
+  typescript: ~7.0.2
 
 # New versions wait seven days before pnpm resolves them, like Dependabot's cooldown, so a
 # compromised release is likely pulled before it reaches the lock file.

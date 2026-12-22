@@ -34,7 +34,8 @@ update-latest:
 test:
 	cargo test --workspace
 	$(PYTHON) -m unittest discover -s apps/client/tests
-	pnpm --filter rolodex-web build
+	pnpm type-check
+	pnpm --filter @rolodex/web build
 	pnpm test
 
 check:
@@ -54,7 +55,7 @@ audit:
 
 build:
 	cargo build --release -p rolodex-api
-	pnpm --filter rolodex-web build
+	pnpm --filter @rolodex/web build
 
 # The Tauri app is its own Cargo workspace (`apps/dap/README.md`).
 native-check:

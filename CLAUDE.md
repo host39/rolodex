@@ -28,7 +28,7 @@ Select checks using [DotMCP's verification guidance](https://github.com/atb00ker
 | --- | --- |
 | Markdown, rules or skills | `pnpm check:markdown` and `pnpm exec markdownlint ".claude/**/*.md"` for hidden instructions. Verify changed links and examples. |
 | Rust | `cargo fmt --all --check`, `cargo clippy --workspace --all-targets --all-features -- -D warnings`, `bash scripts/lint-rust-imports.sh`, `cargo test --workspace` |
-| Web | `pnpm check:all`, `pnpm --filter rolodex-web build`, `pnpm test` (install the browser with `pnpm --filter rolodex-web exec playwright install chromium`, or set `CHROMIUM_PATH`) |
+| Web | `pnpm check:all`, `pnpm type-check`, `pnpm --filter @rolodex/web build`, `pnpm test` (install the browser with `pnpm --filter @rolodex/web exec playwright install chromium`, or set `CHROMIUM_PATH`) |
 | Trusted client | `.venv/bin/python -m unittest discover -s apps/client/tests` |
 | Database, API or client behavior | `cargo build && python3 scripts/test_api.py`, and `python scripts/test_client_live.py` with the virtual environment active. Both start disposable Docker PostgreSQL containers. |
 | Tauri app | `make native-check` (needs WebKitGTK, [apps/dap/README.md](apps/dap/README.md)) |
@@ -41,7 +41,8 @@ Use `make help` to discover all targets.
 - The server only ever sees record ids, revisions and ciphertext. The vault key and every plaintext detail stay on the trusted client.
 - The web service stays on loopback, and the desktop window opens only that origin.
 - Writes carry the expected revision; never replace a record without it.
-- [apps/web/biome.json](apps/web/biome.json) reports some lint rules as warnings because fixing them changes how screens behave. Do not add new findings.
+- The web app asks the client's web service for filters, links, duplicates and merges, and never repeats those rules in TypeScript.
+- TypeScript uses the `@web` alias, never `./` or `../`.
 
 ## Local Safeguards
 
