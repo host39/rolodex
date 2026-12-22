@@ -1,21 +1,22 @@
 ---
 paths:
-  - "apps/**/*.rs"
+  - "apps/**/*.{rs,ts,tsx}"
   - "packages/**/*.rs"
 ---
 
 # Structured Logging Keys
 
-Operational logs use stable dot-notation keys so operators can filter on the message.
+Operational logs use stable dot-notation keys so operators can filter on the message and correlate requests with `request_id` (the `X-Request-Id` header).
 
 ## Keys
 
 Use `service.area.outcome` as the message:
 
 - Lowercase segments separated by **dots**
-- Multi-word segments use **kebab-case** (`api.database.request-failed`)
+- Multi-word segments use **kebab-case** (`middleware.error.internal`, `middleware.http.client-error`)
 - No underscores in keys
 - IDs, paths, status codes, and errors go in **fields**, never in the key
+- **Bounded detail** may follow the key after a space in error messages (`database.env.invalid DB_HOST, DB_PORT`)
 
 ## Rust
 
@@ -23,17 +24,35 @@ Log through the `tracing` macros. The message string is the key; context is stru
 
 ```rust
 // GOOD
-tracing::error!("api.database.request-failed");
+tracing::info!(bind, "api.server.listening");
+tracing::error!(error = %error, request_id, "middleware.error.internal");
 
 // BAD
-tracing::error!("Database request failed");
+tracing::info!("Server listening on {bind}");
+tracing::warn!("HTTP client error");
 ```
 
-`println!`, `eprintln!`, and `dbg!` are denied workspace-wide by Clippy.
+`println!`, `eprintln!`, and `dbg!` are denied workspace-wide by Clippy. The only exception is an `#[allow(clippy::print_stderr)]` block in a binary that reports a failure before the logger is installed.
+
+## Infrastructure Errors
+
+Persistence, config, and integration failures carry the same dotted keys and surface with a generic body. The record routes answer `503`, which clients retry, and log the key only:
+
+```rust
+DomainError::internal("database.records.insert.failed", error)
+```
+
+## API and Domain Errors
+
+Do **not** use dotted keys as client-facing `DomainError` messages. Use human-readable sentences; put machine identifiers in `code`, `field`, and `context`. See the `/dotted-error-messages` skill.
 
 ## Privacy
 
-The server stores ciphertext for one owner. Never log record bodies, record IDs from requests, the bearer token or the database URL.
+The server stores ciphertext for one owner. Never log record bodies, record IDs, request paths (`request_logger` logs the matched route), the bearer token or the database URL.
+
+## Web
+
+The web app shows private contact details and logs nothing: Biome `noConsole` denies `console` everywhere.
 
 ## Out of Scope
 

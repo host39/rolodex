@@ -11,40 +11,44 @@ Rolodex: self-hosted contact management for one owner. A Rust (axum) API stores 
 | Area | Local guidance |
 | --- | --- |
 | Product and scope | [Idea](docs/product/idea.md), [requirements](docs/product/requirements.md) and [delivery](docs/product/delivery.md) |
-| Vault API and storage | `apps/api`, `packages/database`, the [API description](README.md#vault-api) and [SQLx migrations](.claude/rules/migrations.md) |
+| Layers and dependencies | [Architecture](.claude/skills/architecture/SKILL.md), [ADR-001](docs/adr/001-domain-driven-design.md) and [boundary checks](boundaries.config.mjs) |
+| Domain features | [Add a domain](.claude/skills/add-domain/SKILL.md) in `packages/core`, implement ports in `packages/database` and wire services in `apps/api` |
+| Vault API | The [API description](README.md#vault-api), which the trusted client relies on |
+| Database and runtime | [SQLx migrations](.claude/rules/migrations.md), [container deployment](docs/deployment-container.md) and [environment variables](docs/env.md) |
+| Logs and errors | [Structured logging](.claude/rules/structured-logging.md) and [error messages](.claude/skills/dotted-error-messages/SKILL.md) |
 | Trusted client | [Client guide](apps/client/README.md), [services](apps/client/SERVICES.md), [MCP](apps/client/MCP.md) and [phone sync](docs/phone.md) |
-| Web and desktop | [Web app](apps/web/README.md) and [Linux window](apps/dap/README.md) |
-| Logs | [Structured logging](.claude/rules/structured-logging.md) |
-| Assets | [Brand kit](docs/brand/README.md) |
-| Maintenance | [Dependency updates](docs/dependency-updates.md) |
+| Web and desktop | [Web app](apps/web/README.md), [Linux window](apps/dap/README.md) and [brand assets](.claude/skills/brand-kit/SKILL.md) |
+| Maintenance | [Version files and migration hook](.claude/skills/version-bump/SKILL.md), [dependency updates](docs/dependency-updates.md) and [template conventions](https://github.com/atb00ker/template-rust-init/blob/main/docs/template/README.md) |
 
-Read applicable [path rules](.claude/rules/) for the files you touch. The API uses port 3000 and the client's web service port 8765.
+The [package map](README.md#package-map) describes the checkout. Read applicable [path rules](.claude/rules/) for the files you touch. The API uses port 3000, the client's web service 8765 and the web dev server 4000.
 
 ## Local Checks
 
-Select checks using [DotMCP's verification guidance](https://github.com/atb00ker/dotmcp/blob/main/development/skills/run-checks/SKILL.md) and the repository's [CI path selection](scripts/ci-scope.sh). Run commands from the workspace root. `make install` sets up pnpm, Cargo and the client's virtual environment in `.venv`.
+Select checks using [DotMCP's verification guidance](https://github.com/atb00ker/dotmcp/blob/main/development/skills/run-checks/SKILL.md) and the repository's [CI path selection](scripts/ci-scope.sh). Run commands from the workspace root. `make install` sets up pnpm, Cargo and the client's virtual environment in `.venv`, which `make test` uses.
 
 | Change | Commands |
 | --- | --- |
 | Markdown, rules or skills | `pnpm check:markdown` and `pnpm exec markdownlint ".claude/**/*.md"` for hidden instructions. Verify changed links and examples. |
-| Rust | `cargo fmt --all --check`, `cargo clippy --workspace --all-targets --all-features -- -D warnings`, `bash scripts/lint-rust-imports.sh`, `cargo test --workspace` |
+| Rust | `cargo fmt --all --check`, `cargo clippy --workspace --all-targets --all-features -- -D warnings`, `bash scripts/lint-rust-imports.sh`, `cargo test --workspace`, `pnpm boundaries` |
 | Web | `pnpm check:all`, `pnpm type-check`, `pnpm --filter @rolodex/web build`, `pnpm test` (install the browser with `pnpm --filter @rolodex/web exec playwright install chromium`, or set `CHROMIUM_PATH`) |
 | Trusted client | `.venv/bin/python -m unittest discover -s apps/client/tests` |
-| Database, API or client behavior | `cargo build && python3 scripts/test_api.py`, and `python scripts/test_client_live.py` with the virtual environment active. Both start disposable Docker PostgreSQL containers. |
+| Database, API or client behavior | `bash scripts/with-env.sh apps/api/.env.local cargo test --workspace -- --ignored` runs PostgreSQL tests. `cargo build && python3 scripts/test_api.py`, and `python scripts/test_client_live.py` with the virtual environment active. Both start disposable Docker PostgreSQL containers. |
 | Tauri app | `make native-check` (needs WebKitGTK, [apps/dap/README.md](apps/dap/README.md)) |
-| Integrated workspace or dependency changes | `make check` formats files, runs lint and tests. After a dependency change, `make audit` checks advisories, licenses and sources against [`deny.toml`](deny.toml); the Security workflow runs it too. |
+| Integrated workspace or dependency changes | `make check` formats files, runs lint, type checks, tests and boundaries. After a dependency change, `make audit` checks advisories, licenses and sources against [`deny.toml`](deny.toml); the Security workflow runs it too. |
 
 Use `make help` to discover all targets.
 
 ## Rolodex Rules
 
+- The vault API's routes, status codes, headers and body limits are what the trusted client relies on. Change both together.
 - The server only ever sees record ids, revisions and ciphertext. The vault key and every plaintext detail stay on the trusted client.
 - The web service stays on loopback, and the desktop window opens only that origin.
 - Writes carry the expected revision; never replace a record without it.
 - The web app asks the client's web service for filters, links, duplicates and merges, and never repeats those rules in TypeScript.
-- TypeScript uses the `@web` alias, never `./` or `../`.
+- Log with `tracing` macros and dotted keys; no `println!` / `eprintln!` / `dbg!` (Clippy denies them) and no `console.*` (Biome denies it).
+- TypeScript uses the `@web` alias, never `./` or `../`; Rust uses `crate::` paths (no `super::` outside test modules).
 
 ## Local Safeguards
 
-- [Claude permissions](.claude/settings.json) govern local commands. Server startup applies pending migrations to the configured database, and the Compose volume holds the vault. Keep configured database changes and resets under developer control.
+- [Claude permissions](.claude/settings.json) govern local commands. `make setup`, `make dev` and `make dev-api` start infrastructure. Setup also migrates. Starting the server can apply migrations. Keep configured database changes and resets under developer control. `make clean` deletes the development database volume; the volume of `deploy/compose.yml` holds the vault.
 - Husky runs [staged checks](.husky/pre-commit) and the [push guard](.husky/pre-push). Refresh the cached default after a branch change with `git remote set-head origin --auto`. The [local deletion helper](scripts/delete-merged-branch) requires verified ancestry. Follow [DotMCP shipping](https://github.com/atb00ker/dotmcp/blob/main/development/skills/ship-change/SKILL.md) for rebased changes.
