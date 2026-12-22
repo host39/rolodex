@@ -82,7 +82,8 @@ jobs:
     name: Web app
     needs: scope
     if: ${{ !cancelled() && (needs.scope.result != 'success' || needs.scope.outputs.web == 'true') }}
-    runs-on: ubuntu-latest
+    # Playwright has no browser for a newer Ubuntu yet.
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
       CARGO_TERM_COLOR: always
