@@ -2,11 +2,14 @@ import "@fontsource-variable/inter";
 import "@fontsource-variable/outfit";
 import "@web/styles/index.css";
 import { LOCKED, session } from "@web/api";
+import { AppLoading } from "@web/components/AppLoading";
 import { PhoneUnlock } from "@web/pages/PhoneUnlock";
 import { Unlock } from "@web/pages/Unlock";
+import { Unreachable } from "@web/pages/Unreachable";
 import { Workspace } from "@web/pages/Workspace";
 import { onPhone } from "@web/phone";
 import { usePreferences } from "@web/preferences";
+import { message } from "@web/vault";
 import { StrictMode, useCallback, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 
@@ -52,13 +55,19 @@ function Unlocked({
 function App() {
   const [preferences, set] = usePreferences();
   const [unlocked, setUnlocked] = useState<boolean>();
+  const [failure, setFailure] = useState<string>();
 
-  useEffect(() => {
-    const locked = () => setUnlocked(false);
+  const open = useCallback(() => {
+    setFailure(undefined);
     session
       .read()
       .then((state) => setUnlocked(state.unlocked))
-      .catch(locked);
+      .catch((reason) => setFailure(message(reason)));
+  }, []);
+
+  useEffect(() => {
+    const locked = () => setUnlocked(false);
+    open();
     // The session can end on its own, so the page asks again while someone can see it.
     const check = () => {
       if (document.visibilityState !== "visible") return;
@@ -75,7 +84,7 @@ function App() {
       document.removeEventListener("visibilitychange", check);
       clearInterval(timer);
     };
-  }, []);
+  }, [open]);
 
   const lock = useCallback(async () => {
     try {
@@ -86,7 +95,8 @@ function App() {
     }
   }, []);
 
-  if (unlocked === undefined) return null;
+  if (unlocked === undefined)
+    return failure ? <Unreachable failure={failure} retry={open} /> : <AppLoading />;
   const Closed = onPhone ? PhoneUnlock : Unlock;
   if (!unlocked) return <Closed unlocked={() => setUnlocked(true)} />;
   return <Unlocked {...{ preferences, set, lock }} />;
