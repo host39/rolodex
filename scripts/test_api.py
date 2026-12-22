@@ -11,7 +11,7 @@ import uuid
 from contextlib import closing, contextmanager
 from http.client import HTTPConnection
 
-BINARY = "target/debug/rolodex-api"
+BINARY = "target/debug/server"
 TOKEN = secrets.token_hex(32)
 HOST = "127.0.0.1"
 
