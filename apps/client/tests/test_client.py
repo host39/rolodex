@@ -14,6 +14,7 @@ from uuid import uuid4
 from PIL import Image
 from rolodex import Client, Conflict, NotFound, RolodexError, validate
 from rolodex.cli import main
+from rolodex.summaries import summarize
 
 
 def contact():
@@ -45,6 +46,11 @@ def contact():
     }
 
 
+def light(record):
+    """The record as a search returns it, without file contents."""
+    return summarize(record).record
+
+
 class Storage(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
@@ -70,7 +76,15 @@ class Storage(BaseHTTPRequestHandler):
             after = self.path.partition("?after=")[2]
             ids = sorted(path.split("/")[-1] for path in self.server.records)
             page = [identifier for identifier in ids if identifier > after][:1]
-            return self.respond(200, json.dumps({"ids": page}).encode())
+            entries = [
+                {
+                    "id": identifier,
+                    "revision": self.server.records["/v1/records/" + identifier][0],
+                }
+                for identifier in page
+            ]
+            return self.respond(200, json.dumps({"records": entries}).encode())
+        self.server.reads.append(self.path)
         if self.path not in self.server.records:
             return self.respond(404)
         revision, body = self.server.records[self.path]
@@ -102,6 +116,7 @@ class Service(unittest.TestCase):
     def setUp(self):
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), Storage)
         self.server.records = {}
+        self.server.reads = []
         self.server.token = uuid4().hex
         self.server.redirect = self.server.conflict = False
         self.url = f"http://127.0.0.1:{self.server.server_port}"
@@ -110,7 +125,8 @@ class Service(unittest.TestCase):
         self.addCleanup(self.server.server_close)
         self.addCleanup(thread.join)
         self.addCleanup(self.server.shutdown)
-        self.client = Client(self.url, self.server.token, os.urandom(32))
+        self.key = os.urandom(32)
+        self.client = Client(self.url, self.server.token, self.key)
 
 
 class ClientTests(Service):
@@ -288,15 +304,17 @@ class SearchTests(Service):
             "1980-02",
         ):
             with self.subTest(query=query):
-                self.assertEqual(list(self.client.search(query)), [record])
+                self.assertEqual(list(self.client.search(query)), [light(record)])
         self.assertEqual(list(self.client.search("YWJj")), [])
         archived = self.client.update(record.id, 1, {"archived": True})
         self.assertEqual([entry.data["name"] for entry in self.client.search()], ["Bo"])
         self.assertEqual(list(self.client.search("station")), [])
-        self.assertEqual(list(self.client.search("station", archived=True)), [archived])
+        self.assertEqual(
+            list(self.client.search("station", archived=True)), [light(archived)]
+        )
         restored = self.client.update(record.id, 2, {"archived": False})
         self.assertEqual(restored.data, contact() | {"archived": False})
-        self.assertEqual(list(self.client.search("station")), [restored])
+        self.assertEqual(list(self.client.search("station")), [light(restored)])
         self.assertEqual(list(self.client.search(archived=True)), [])
 
     def test_listing_and_commands(self):
@@ -320,7 +338,7 @@ class SearchTests(Service):
 
     def test_nonadvancing_page(self):
         record = self.client.create({"name": "Ana"})
-        body = json.dumps({"ids": [record.id]}).encode()
+        body = json.dumps({"records": [{"id": record.id, "revision": 1}]}).encode()
         with (
             patch.object(self.client, "_request", return_value=(None, body)),
             patch.object(self.client, "get", return_value=record),
@@ -329,3 +347,72 @@ class SearchTests(Service):
             self.assertEqual(next(records), record)
             with self.assertRaises(RolodexError):
                 next(records)
+
+
+class SummaryTests(Service):
+    def names(self, client):
+        return sorted(record.data["name"] for record in client.summaries())
+
+    def test_reads_only_changes(self):
+        record = self.client.create(contact())
+        other = Client(self.url, self.server.token, self.key)
+        self.assertEqual(self.names(other), ["Alice"])
+        self.server.reads.clear()
+        self.assertEqual(self.names(other), ["Alice"])
+        self.assertEqual(self.server.reads, [])
+        self.client.update(record.id, 1, {"name": "Alicia"})
+        self.client.create({"name": "Bo"})
+        self.server.reads.clear()
+        self.assertEqual(self.names(other), ["Alicia", "Bo"])
+        self.assertEqual(len(self.server.reads), 2)
+        self.client.update(record.id, 2, {"archived": True})
+        self.client.delete(record.id, 3)
+        self.assertEqual(self.names(other), ["Bo"])
+        self.assertIsNone(other.thumbnail(self.client.create({"name": "Cy"}).id))
+
+    def test_sealed_file_survives_a_restart(self):
+        path = Path(self.enterContext(tempfile.TemporaryDirectory()), "summaries")
+        self.client.create(contact())
+        first = Client(self.url, self.server.token, self.key, path)
+        summaries = first.summaries()
+        self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+        self.assertNotIn(b"Alice", path.read_bytes())
+        self.server.reads.clear()
+        again = Client(self.url, self.server.token, self.key, path)
+        self.assertEqual(again.summaries(), summaries)
+        self.assertEqual(self.server.reads, [])
+        path.write_bytes(path.read_bytes()[:-1] + b"x")
+        damaged = Client(self.url, self.server.token, self.key, path)
+        self.assertEqual(damaged.summaries(), summaries)
+
+    def test_failed_read_continues(self):
+        for name in ("Ana", "Bo", "Cy"):
+            self.client.create({"name": name})
+        other = Client(self.url, self.server.token, self.key)
+        path = max(self.server.records)
+        revision, body = self.server.records[path]
+        self.server.records[path] = revision, body[:-1]
+        with self.assertRaises(RolodexError):
+            other.summaries()
+        self.server.records[path] = revision, body
+        self.server.reads.clear()
+        self.assertEqual(self.names(other), ["Ana", "Bo", "Cy"])
+        self.assertEqual(self.server.reads, [path])
+
+    def test_thumbnail_is_small_upright_and_clean(self):
+        source = Image.new("RGB", (1200, 600), "red")
+        details = Image.Exif()
+        details[0x0112] = 6
+        details[0x010E] = "Private place"
+        photo = io.BytesIO()
+        source.save(photo, format="JPEG", exif=details)
+        media = {
+            "name": "face.jpg",
+            "mime": "image/jpeg",
+            "data": base64.b64encode(photo.getvalue()).decode(),
+        }
+        record = self.client.create({"name": "Ana", "photos": [media]})
+        small = self.client.thumbnail(record.id)
+        self.assertNotIn(b"Private place", small)
+        with Image.open(io.BytesIO(small)) as image:
+            self.assertEqual((image.format, image.size), ("JPEG", (128, 256)))

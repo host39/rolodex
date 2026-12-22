@@ -1,6 +1,6 @@
 # Rolodex Web
 
-The browser interface runs on the trusted computer that holds the vault key. The Python client talks to your self-hosted vault over HTTPS, or over HTTP on loopback for local development. Use the browser interface on the same machine as the Python client.
+The browser interface runs on the trusted device that holds the vault key: a computer, or a phone with the [Android app](../apk/README.md). The Python client talks to your self-hosted vault over HTTPS, or over HTTP on loopback for local development. Use the browser interface on the same machine as the Python client.
 
 ## Build and Open
 
@@ -34,4 +34,4 @@ Theme, accent, columns, sorting and the pairs you marked as different people sta
 
 `pnpm --filter @rolodex/web dev` serves the app on port 4000 without the local service, so use a build with `rolodex-web` to work with real data. `pnpm test` runs the browser tests against a build and a stand-in for the service.
 
-The colors and sizes in `src/styles/tokens.css` follow the approved design. Each style file is a cascade layer, and `phone.css` holds the phone layout. The app bundles its fonts and loads nothing from another host.
+The colors and sizes in `src/styles/tokens.css` follow the approved design. Each style file is a cascade layer, and `phone.css` holds the phone layout. `phone.ts` talks to the Android app around the page. The app bundles its fonts and loads nothing from another host.

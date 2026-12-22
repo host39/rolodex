@@ -4,7 +4,7 @@ The trusted Python client runs these operations locally after decryption. Keep p
 
 ## Filter Contacts
 
-`client.search("library", filters={"starred": True, "tag": "Work"})` finds active contacts matching both filters and the usual text search. Add `archived=True` for the archive. Omit a filter to remove that constraint. Text comparisons ignore case. A text filter also takes a list and matches any of its values.
+`client.search("library", filters={"starred": True, "tag": "Work"})` finds active contacts matching both filters and the usual text search. Add `archived=True` for the archive. Omit a filter to remove that constraint. Text comparisons ignore case. A text filter also takes a list and matches any of its values. Results leave out the contents of photos and attachments. `client.get(id)` reads the full record.
 
 | Filter | Accepted value | Match |
 | --- | --- | --- |

@@ -8,7 +8,7 @@ from rolodex import Record, RolodexError
 from rolodex.filters import upcoming_dates
 from rolodex.review import duplicates, merge_plan
 from rolodex.transfer import apply_import, export_json, preview_import
-from test_client import Service, contact
+from test_client import Service, contact, light
 
 
 class DateTests(unittest.TestCase):
@@ -62,11 +62,13 @@ class FilterTests(Service):
             "birthdayMonth": 2,
             "hasCustom": "gift ideas",
         }
-        self.assertEqual(list(self.client.search("Puzzle", filters=filters)), [first])
+        self.assertEqual(
+            list(self.client.search("Puzzle", filters=filters)), [light(first)]
+        )
         for key, value in filters.items():
             with self.subTest(key=key):
                 self.assertEqual(
-                    list(self.client.search(filters={key: value})), [first]
+                    list(self.client.search(filters={key: value})), [light(first)]
                 )
         self.assertEqual(
             list(
@@ -82,7 +84,7 @@ class FilterTests(Service):
         archived = self.client.update(first.id, 1, {"archived": True})
         self.assertEqual(list(self.client.search(filters=filters)), [])
         self.assertEqual(
-            list(self.client.search(filters=filters, archived=True)), [archived]
+            list(self.client.search(filters=filters, archived=True)), [light(archived)]
         )
         upcoming = self.client.create(
             {

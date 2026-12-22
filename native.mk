@@ -7,3 +7,10 @@ native-check:
 	cargo fmt --all --check --manifest-path apps/dap/Cargo.toml
 	cargo clippy --locked --all-targets --manifest-path apps/dap/Cargo.toml -- -D warnings
 	cargo test --locked --manifest-path apps/dap/Cargo.toml
+
+# The Android app (`apps/apk/README.md`) needs the Android SDK and Java 21.
+.PHONY: android
+
+android:
+	pnpm --filter @rolodex/web build
+	cd apps/apk && ./gradlew :app:lintRelease :app:assembleRelease

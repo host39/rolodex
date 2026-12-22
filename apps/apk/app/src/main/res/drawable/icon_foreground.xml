@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The mark of docs/brand/icons/maskable.svg, inside the adaptive icon's safe zone. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <group
+        android:scaleX="0.155"
+        android:scaleY="0.155"
+        android:translateX="14.3"
+        android:translateY="15.9">
+        <group
+            android:pivotX="276"
+            android:pivotY="205"
+            android:rotation="-8">
+            <path
+                android:fillColor="#6B97B8"
+                android:pathData="M178,110h196a28,28 0 0 1 28,28v134a28,28 0 0 1 -28,28h-196a28,28 0 0 1 -28,-28v-134a28,28 0 0 1 28,-28z" />
+        </group>
+        <path
+            android:fillColor="#F7F5F0"
+            android:pathData="M138,170h236a34,34 0 0 1 34,34v144a34,34 0 0 1 -34,34h-236a34,34 0 0 1 -34,-34v-144a34,34 0 0 1 34,-34z" />
+        <path
+            android:fillColor="#23303A"
+            android:pathData="M201,382a19,19 0 1 0 38,0a19,19 0 1 0 -38,0zM273,382a19,19 0 1 0 38,0a19,19 0 1 0 -38,0zM157,246a31,31 0 1 0 62,0a31,31 0 1 0 -62,0zM136,334C136,302 159,284 188,284C217,284 240,302 240,334zM278,232h84a10,10 0 0 1 10,10v0a10,10 0 0 1 -10,10h-84a10,10 0 0 1 -10,-10v-0a10,10 0 0 1 10,-10zM278,274h48a10,10 0 0 1 10,10v0a10,10 0 0 1 -10,10h-48a10,10 0 0 1 -10,-10v-0a10,10 0 0 1 10,-10z" />
+    </group>
+</vector>

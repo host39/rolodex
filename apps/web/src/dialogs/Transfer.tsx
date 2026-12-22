@@ -71,7 +71,7 @@ export function Transfer({ close, refresh }: { close: () => void; refresh: () =>
   const save = () =>
     run(async () => {
       const result = await transfer.exportAll(archivedOnly ? { archived: true } : {});
-      saveFile("rolodex-contacts.json", JSON.stringify(result));
+      await saveFile("rolodex-contacts.json", JSON.stringify(result));
       setConfirming(false);
     });
 

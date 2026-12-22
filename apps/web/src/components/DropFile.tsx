@@ -1,3 +1,4 @@
+import { onPhone } from "@web/phone";
 import { Upload } from "lucide-react";
 import { useState } from "react";
 
@@ -27,7 +28,7 @@ export function DropFile({
       }}
     >
       <Upload />
-      {label}
+      {!onPhone && label}
       <span className="button">Choose File</span>
       <input
         type="file"

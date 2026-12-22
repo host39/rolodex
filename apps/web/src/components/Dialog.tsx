@@ -1,4 +1,5 @@
 import { CloseButton } from "@web/components/Controls";
+import { useBack } from "@web/phone";
 import { type ReactNode, useEffect, useRef } from "react";
 
 /**
@@ -19,6 +20,7 @@ export function Dialog({
   children: ReactNode;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  useBack(true, close);
   useEffect(() => {
     const element = dialog.current;
     element?.showModal();

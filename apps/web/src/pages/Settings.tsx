@@ -1,5 +1,8 @@
+import { LOCKED } from "@web/api";
 import { Failure, IconButton, Segmented, Toggle } from "@web/components/Controls";
 import { Dialog } from "@web/components/Dialog";
+import type { Question } from "@web/dialogs/Confirm";
+import { onPhone, ask as phone } from "@web/phone";
 import {
   ACCENTS,
   COLUMNS,
@@ -318,7 +321,7 @@ function PhoneSync({
       />
       <Setting
         name="Your Phone"
-        description="Run rolodex-phone on This Computer, Then Sync the Address Book on Your Phone"
+        description="Run rolodex-phone on Your Computer, Then Sync the Address Book on Your Phone"
       />
     </>
   );
@@ -326,21 +329,58 @@ function PhoneSync({
 
 const LOCK_CHOICES = [5, 15, 30, 60];
 
-function Privacy({ preferences, set }: { preferences: Preferences; set: SetPreference }) {
+function Privacy({
+  preferences,
+  set,
+  ask,
+}: {
+  preferences: Preferences;
+  set: SetPreference;
+  ask: (question: Question) => void;
+}) {
+  const disconnect = () =>
+    ask({
+      title: "Disconnect This Phone?",
+      text: "Your Contacts Stay on Your Server. You Need the Key File to Connect Again.",
+      action: "Disconnect",
+      run: async () => {
+        await phone("forget", {});
+        window.dispatchEvent(new Event(LOCKED));
+      },
+    });
   return (
     <>
       <p className="good">
         <LockKeyhole />
         Your Contacts Are End-to-End Encrypted. The Server Only Stores Locked Data.
       </p>
-      <Setting
-        name="Encryption Key"
-        description="A File on This Computer. Back It Up, Because Nothing Else Opens Your Contacts."
-      />
-      <Setting
-        name="Unlock Code"
-        description="New Each Time Rolodex Starts, Shown Where You Started It"
-      />
+      {onPhone ? (
+        <>
+          <Setting
+            name="Encryption Key"
+            description="Sealed on This Phone by Your Screen Lock. Keep a Backup of the Key File, Because Nothing Else Opens Your Contacts."
+          />
+          <Setting
+            name="This Phone"
+            description="Disconnecting Removes the Key, the Token and Rolodex's Copy of Your Contacts"
+          >
+            <button type="button" className="button danger" onClick={disconnect}>
+              Disconnect
+            </button>
+          </Setting>
+        </>
+      ) : (
+        <>
+          <Setting
+            name="Encryption Key"
+            description="A File on This Computer. Back It Up, Because Nothing Else Opens Your Contacts."
+          />
+          <Setting
+            name="Unlock Code"
+            description="New Each Time Rolodex Starts, Shown Where You Started It"
+          />
+        </>
+      )}
       <Setting name="Lock After">
         <select
           aria-label="Lock After"
@@ -372,12 +412,14 @@ export function Settings({
   vault,
   preferences,
   set,
+  ask,
   back,
   showSynced,
 }: {
   vault: Vault;
   preferences: Preferences;
   set: SetPreference;
+  ask: (question: Question) => void;
   back: () => void;
   showSynced: () => void;
 }) {
@@ -408,7 +450,7 @@ export function Settings({
           {section === "General" && <General {...{ preferences, set }} />}
           {section === "Fields and Labels" && <FieldsAndLabels vault={vault} />}
           {section === "Phone Sync" && <PhoneSync {...{ vault, preferences, set, showSynced }} />}
-          {section === "Privacy and Assistant" && <Privacy {...{ preferences, set }} />}
+          {section === "Privacy and Assistant" && <Privacy {...{ preferences, set, ask }} />}
         </section>
       </div>
     </main>

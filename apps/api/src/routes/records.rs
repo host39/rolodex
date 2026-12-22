@@ -8,7 +8,7 @@ use axum::middleware::from_fn_with_state;
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::{Json, Router};
-use rolodex_core::{DomainError, ExpectedRevision};
+use rolodex_core::{DomainError, ExpectedRevision, RecordVersion};
 use rolodex_middleware::{Bearer, HttpError, PathParams, QueryParams, auth};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -25,7 +25,20 @@ struct Cursor {
 
 #[derive(Serialize)]
 struct Page {
-    ids: Vec<Uuid>,
+    records: Vec<PageEntry>,
+}
+
+/// The revision lets the client fetch only the records that changed since its last read.
+#[derive(Serialize)]
+struct PageEntry {
+    id: Uuid,
+    revision: i64,
+}
+
+impl From<RecordVersion> for PageEntry {
+    fn from(RecordVersion { id, revision }: RecordVersion) -> Self {
+        Self { id, revision }
+    }
 }
 
 pub fn router(bearer: Bearer) -> Router<AppState> {
@@ -40,8 +53,9 @@ async fn list(
     State(state): State<AppState>,
     QueryParams(cursor): QueryParams<Cursor>,
 ) -> Result<Json<Page>, HttpError> {
-    let ids = state.records.list(cursor.after).await.map_err(failure)?;
-    Ok(Json(Page { ids }))
+    let versions = state.records.list(cursor.after).await.map_err(failure)?;
+    let records = versions.into_iter().map(PageEntry::from).collect();
+    Ok(Json(Page { records }))
 }
 
 async fn read(
@@ -221,7 +235,10 @@ mod tests {
         assert_eq!(read.body, ENVELOPE.as_slice());
 
         let page = call(&app, "GET", "/v1/records", &[], Body::empty()).await;
-        assert_eq!(page.json(), serde_json::json!({ "ids": [Uuid::nil()] }));
+        assert_eq!(
+            page.json(),
+            serde_json::json!({ "records": [{ "id": Uuid::nil(), "revision": 1 }] })
+        );
 
         let stale = call(&app, "DELETE", &record(), &["\"2\""], Body::empty()).await;
         assert_eq!(stale.status, StatusCode::PRECONDITION_FAILED);

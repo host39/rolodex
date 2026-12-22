@@ -2,8 +2,10 @@ import "@fontsource-variable/inter";
 import "@fontsource-variable/outfit";
 import "@web/styles/index.css";
 import { LOCKED, session } from "@web/api";
+import { PhoneUnlock } from "@web/pages/PhoneUnlock";
 import { Unlock } from "@web/pages/Unlock";
 import { Workspace } from "@web/pages/Workspace";
+import { onPhone } from "@web/phone";
 import { usePreferences } from "@web/preferences";
 import { StrictMode, useCallback, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
@@ -81,7 +83,8 @@ function App() {
   }, []);
 
   if (unlocked === undefined) return null;
-  if (!unlocked) return <Unlock unlocked={() => setUnlocked(true)} />;
+  const Closed = onPhone ? PhoneUnlock : Unlock;
+  if (!unlocked) return <Closed unlocked={() => setUnlocked(true)} />;
   return <Unlocked {...{ preferences, set, lock }} />;
 }
 

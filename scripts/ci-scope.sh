@@ -23,8 +23,8 @@ classify() (
       apps/api/Dockerfile|.dockerignore|apps/api/src/bin/*|packages/database/migrations/*|packages/database/build.rs|\
       Cargo.lock|Cargo.toml|rust-toolchain.toml|apps/api/Cargo.toml|packages/*/Cargo.toml)
         rust=true image=true ;;
-      # The desktop app has its own workflow (native.yml).
-      apps/dap/*) ;;
+      # The desktop and Android apps have their own workflows (native.yml, android.yml).
+      apps/dap/*|apps/apk/*|scripts/android-emulator.sh) ;;
       # The client's web service is what the browser tests stand in for.
       apps/client/rolodex/web.py) rust=true web=true ;;
       apps/web/*) web=true ;;

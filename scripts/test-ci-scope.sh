@@ -27,7 +27,7 @@ expect() {
   fi
 }
 
-mkdir -p apps/api apps/web/src apps/client/rolodex apps/dap packages/core
+mkdir -p apps/api apps/web/src apps/client/rolodex apps/dap apps/apk packages/core
 touch README.md
 commit
 base=$(git rev-parse HEAD)
@@ -55,7 +55,7 @@ expect push "$(git rev-parse HEAD^)" 'true false false false'
 touch apps/client/rolodex/web.py
 commit
 expect push "$(git rev-parse HEAD^)" 'true true false false'
-touch apps/dap/main.rs
+touch apps/dap/main.rs apps/apk/build.gradle.kts
 commit
 expect push "$(git rev-parse HEAD^)" 'false false false false'
 touch apps/api/Dockerfile

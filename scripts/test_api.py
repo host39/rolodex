@@ -97,9 +97,9 @@ def exercise(port):
     for _ in range(100):
         ids.append(str(uuid.uuid4()))
         request([204], "/" + ids[-1], data, '"0"')
-    page = json.loads(request([200])[2])["ids"]
-    assert page == sorted(ids)[:100]
-    assert json.loads(request([200], "?after=" + page[-1])[2])["ids"] == sorted(ids)[100:]
+    entries = [{"id": identifier, "revision": 1} for identifier in sorted(ids)]
+    assert json.loads(request([200])[2])["records"] == entries[:100]
+    assert json.loads(request([200], "?after=" + entries[99]["id"])[2])["records"] == entries[100:]
 
 
 def main():

@@ -139,3 +139,69 @@
   width: 100%;
   min-height: 44px;
 }
+/* The Android app's first page has the brand's colours in every theme. */
+.phone-unlock {
+  --surface: #2c3a45;
+  --ink: #fff;
+  --muted: #dde3e8;
+  --line: #4a5a67;
+  --accent: #6b97b8;
+  --danger: #ffb4a3;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 100dvh;
+  padding: 24px 28px;
+  background: #23303a;
+  color: var(--ink);
+  text-align: center;
+  color-scheme: dark;
+}
+.phone-unlock h1 {
+  margin: 20px 0 12px;
+  font-size: 28px;
+}
+.phone-unlock > p {
+  margin-bottom: 30px;
+  font-size: 15px;
+}
+.phone-unlock form {
+  width: 100%;
+  text-align: left;
+}
+.phone-unlock .field {
+  margin: 0 0 14px;
+}
+.phone-unlock .button {
+  justify-content: center;
+  width: 100%;
+  min-height: 52px;
+  border-radius: 16px;
+  background: var(--accent);
+  border: 0;
+  color: #fff;
+  font-size: 14px;
+}
+.phone-unlock .button.other {
+  margin-top: 8px;
+  background: none;
+  color: var(--muted);
+}
+.key-file {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 20px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  font-weight: 600;
+}
+.key-file input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+}
