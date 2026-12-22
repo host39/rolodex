@@ -33,7 +33,7 @@ The app does not write to the phone's contacts. For caller names, use [phone syn
 
 | Path | Role |
 | --- | --- |
-| `MainActivity.kt` | WebView, file picker, links to other apps, back button |
+| `MainActivity.kt` | WebView, file picker, saving files, links to other apps, back button |
 | `Bridge.kt` | Answers the page's requests (`apps/web/src/phone.ts`) and asks for the fingerprint |
 | `VaultStore.kt` | Seals the connection with the Android Keystore |
 | `Engine.kt`, `rolodex_phone.py` | Runs the Python client through [Chaquopy](https://chaquo.com/chaquopy/) |
@@ -43,7 +43,7 @@ The app does not write to the phone's contacts. For caller names, use [phone syn
 
 Install Java 21, Python 3.12 and the Android SDK (`ANDROID_HOME`), then run `make android` from the repository root. The APK lands in `apps/apk/app/build/outputs/apk/release/`. It carries your machine's debug key, so an APK from another machine replaces it only after an uninstall. The Android workflow keeps an APK for every pull request.
 
-The emulator test connects, opens and adds a contact, locks, unlocks and disconnects through the screen. It needs KVM, and the client's packages from `make install`.
+The emulator test connects, opens a contact, saves its file, adds a contact, locks, unlocks and disconnects through the screen. It needs KVM, and the client's packages from `make install`.
 
 ```sh
 pnpm --filter @rolodex/web build

@@ -1,6 +1,11 @@
 import { expect, type Page, test } from "@playwright/test";
 
-const LAKE = { id: "lake", revision: 1, data: { name: "Charlie Lake", tags: ["School"] } };
+const MENU = { name: "menu.txt", mime: "text/plain", data: "YWJj" };
+const LAKE = {
+  id: "lake",
+  revision: 1,
+  data: { name: "Charlie Lake", tags: ["School"], attachments: [MENU] },
+};
 
 /** The parts of the Android app the page talks to, and a service with one contact. */
 async function open(page: Page, connected: boolean) {
@@ -134,7 +139,8 @@ test("saves an export through the phone, and disconnects", async ({ page }) => {
     .toMatchObject({
       action: "save",
       name: "rolodex-contacts.json",
-      text: JSON.stringify({ contacts: [LAKE.data] }),
+      mime: "application/json",
+      data: Buffer.from(JSON.stringify({ contacts: [LAKE.data] })).toString("base64"),
     });
   await back(page);
 
@@ -148,4 +154,16 @@ test("saves an export through the phone, and disconnects", async ({ page }) => {
   await page.getByRole("dialog").getByRole("button", { name: "Disconnect" }).click();
   await expect(page.getByRole("heading", { name: "Connect This Phone" })).toBeVisible();
   expect(await asked(page)).toContainEqual({ action: "forget" });
+});
+
+test("saves an attached file through the phone", async ({ page }) => {
+  await open(page, true);
+  await page.getByRole("button", { name: "Unlock With Fingerprint" }).click();
+  await contact(page).click();
+  await page.getByRole("button", { name: /^Notes and Files/ }).click();
+  await page.getByRole("link", { name: MENU.name }).click();
+  await expect.poll(async () => (await asked(page)).at(-1)).toEqual({ action: "save", ...MENU });
+  await answer(page, "save", { error: "Cannot Save the File" });
+  await page.getByRole("link", { name: MENU.name }).click();
+  await expect(page.getByRole("alert")).toHaveText("Cannot Save the File");
 });

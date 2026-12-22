@@ -168,10 +168,11 @@ function Rename({
     setBusy(true);
     setError("");
     try {
-      for (const contact of using) {
-        await vault.update(contact, renamed(contact, kind, from, to));
-        setDone((count) => count + 1);
-      }
+      await vault.updateEach(
+        using,
+        (contact) => renamed(contact, kind, from, to),
+        () => setDone((count) => count + 1)
+      );
       close();
     } catch (reason) {
       setError(message(reason));

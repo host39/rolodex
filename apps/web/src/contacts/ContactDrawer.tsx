@@ -3,7 +3,9 @@ import { Dialog } from "@web/components/Dialog";
 import { Avatar, ContactActions, Labels, StarButton } from "@web/components/Person";
 import { RelationshipGraph } from "@web/contacts/RelationshipGraph";
 import { entryKey, firstName, job, longDate, possessive } from "@web/format";
-import type { Changes, Contact, Link } from "@web/types";
+import { ask, onPhone } from "@web/phone";
+import type { Changes, Contact, Link, Media } from "@web/types";
+import { message } from "@web/vault";
 import {
   Archive,
   Briefcase,
@@ -25,7 +27,7 @@ import {
   UsersRound,
   X,
 } from "lucide-react";
-import type { ReactNode } from "react";
+import { type MouseEvent, type ReactNode, useState } from "react";
 
 export const CONTACT_TABS = ["Overview", "Relationships", "Notes and Files"] as const;
 export type ContactTab = (typeof CONTACT_TABS)[number];
@@ -201,12 +203,25 @@ function Relationships({
 function NotesAndFiles({ contact }: { contact: Contact }) {
   const { notes, photos = [], attachments = [] } = contact.data;
   const files = [...photos, ...attachments];
+  const [error, setError] = useState("");
+  /** The phone's page cannot download, so the app around it saves the file. */
+  async function save(event: MouseEvent, { name, mime, data }: Media) {
+    if (!onPhone) return;
+    event.preventDefault();
+    setError("");
+    try {
+      await ask("save", { name, mime, data });
+    } catch (reason) {
+      setError(message(reason));
+    }
+  }
   return (
     <>
       <h4>Notes</h4>
       <p className="notes">{notes ?? "No Notes Yet"}</p>
       <h4>Files</h4>
       {!files.length && <p>No Files Yet</p>}
+      <Failure text={error} />
       {files.map((file, index) => (
         <a
           // biome-ignore lint/suspicious/noArrayIndexKey: two files can share a name
@@ -214,6 +229,7 @@ function NotesAndFiles({ contact }: { contact: Contact }) {
           className="menu-item"
           href={`data:application/octet-stream;base64,${file.data}`}
           download={file.name}
+          onClick={(event) => save(event, file)}
         >
           <Paperclip />
           {file.name}

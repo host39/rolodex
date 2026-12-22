@@ -11,6 +11,7 @@ from .model import (
     Record,
     RolodexError,
     check_id,
+    check_photos,
     encode,
     parse_object,
     require,
@@ -62,25 +63,32 @@ def export_json(records, *, confirmed=False):
     return output.getvalue().decode()
 
 
-def select(client, identifiers):
-    """Read chosen contacts. Links leaving the selection keep only the person's name."""
-    require(
-        isinstance(identifiers, list)
-        and 1 <= len(identifiers) <= MAX_CONTACTS
-        and all(isinstance(identifier, str) for identifier in identifiers),
-        "Choose 1 to 1000 contacts",
-    )
-    chosen = set(identifiers)
+def select(client, identifiers=None, *, archived=None):
+    """Read the chosen contacts, or all of them. A link leaving the file keeps only the name."""
+    people = {record.id: record.data for record in client.summaries()}
+    if identifiers is None:
+        chosen = {
+            identifier
+            for identifier, data in people.items()
+            if archived is None or data.get("archived", False) == archived
+        }
+    else:
+        require(
+            isinstance(identifiers, list)
+            and 1 <= len(identifiers) <= MAX_CONTACTS
+            and all(isinstance(identifier, str) for identifier in identifiers),
+            "Choose 1 to 1000 contacts",
+        )
+        chosen = set(identifiers)
     for identifier in sorted(chosen):
         record = client.get(identifier)
         links = []
-        for link in client.resolve(record.data.get("relationships", [])):
-            if "id" not in link:
+        for link in record.data.get("relationships", []):
+            target = link.get("id")
+            if target is None or target in chosen:
                 links.append(link)
-            elif link["id"] in chosen:
-                links.append({"type": link["type"], "id": link["id"]})
-            elif "name" in link:
-                links.append({"type": link["type"], "name": link["name"]})
+            elif target in people:
+                links.append({"type": link["type"], "name": people[target]["name"]})
         yield Record(record.id, record.revision, record.data | {"relationships": links})
 
 
@@ -132,6 +140,7 @@ def parse_batch(text):
             )
             seen.add(identifier)
         total += len(encode(row))
+        check_photos(row.get("photos", []))
         require(total <= MAX_BYTES, "Total contact data exceeds 16 MiB")
         if row.pop("phone_sync", False) and "Phone sync will be off." not in warnings:
             warnings.append("Phone sync will be off.")

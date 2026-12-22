@@ -78,8 +78,12 @@ function App() {
   }, []);
 
   const lock = useCallback(async () => {
-    await session.lock();
-    setUnlocked(false);
+    try {
+      await session.lock();
+    } finally {
+      // Hide the contacts even when the service does not answer.
+      setUnlocked(false);
+    }
   }, []);
 
   if (unlocked === undefined) return null;

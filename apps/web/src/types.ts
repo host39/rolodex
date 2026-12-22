@@ -48,13 +48,14 @@ export interface Contact {
 
 /**
  * A relationship seen from one contact. `type` is what the other person is to them, `label` what
- * they are to the other person. `owner` and `index` say which record stores the link.
+ * they are to the other person. `owner`, `revision` and `index` say which record stores the link.
  */
 export interface Link {
   type: string;
   name: string;
   label: string;
   owner: string;
+  revision: number;
   index: number;
   id?: string;
 }

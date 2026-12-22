@@ -6,6 +6,7 @@ import android.hardware.biometrics.BiometricManager.Authenticators.BIOMETRIC_STR
 import android.hardware.biometrics.BiometricManager.Authenticators.DEVICE_CREDENTIAL
 import android.hardware.biometrics.BiometricPrompt
 import android.os.CancellationSignal
+import android.util.Base64
 import java.security.GeneralSecurityException
 import javax.crypto.Cipher
 import org.json.JSONObject
@@ -28,7 +29,11 @@ class Bridge(private val activity: MainActivity) {
                 Engine.forget { done(JSONObject()) }
             }
             "save" ->
-                activity.saveFile(request.getString("name"), request.getString("text")) {
+                activity.saveFile(
+                    request.getString("name"),
+                    request.getString("mime"),
+                    Base64.decode(request.getString("data"), Base64.DEFAULT),
+                ) {
                     done(if (it) JSONObject() else failure("Cannot Save the File"))
                 }
             "bars" -> {

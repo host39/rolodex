@@ -35,7 +35,7 @@ def connect(records):
     """List each contact's links, including those stored on the other contact.
 
     `type` is what the other person is to this contact, `label` what this contact is to them.
-    `owner` and `index` say which record stores the link and where.
+    `owner`, `revision` and `index` say which record stores the link and where.
     """
     names = {record.id: record.data["name"] for record in records}
     links = {record.id: [] for record in records}
@@ -50,6 +50,7 @@ def connect(records):
                 "name": name,
                 "label": describe(role, name) if role else f"{link['type']}: {name}",
                 "owner": record.id,
+                "revision": record.revision,
                 "index": index,
             }
             links[record.id].append(entry | ({"id": target} if known else {}))
@@ -73,6 +74,7 @@ def connect(records):
                     "label": label,
                     "id": record.id,
                     "owner": record.id,
+                    "revision": record.revision,
                     "index": index,
                 }
             )

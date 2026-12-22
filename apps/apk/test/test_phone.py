@@ -175,6 +175,9 @@ class PhoneTests(Service):
                 "employer": "Example School",
                 "numbers": ["+1 202 555 0101"],
                 "photos": [photo()],
+                "attachments": [
+                    {"name": "menu.txt", "mime": "text/plain", "data": "YWJj"}
+                ],
                 "relationships": [{"type": "Friend", "id": dana.id}],
             }
         )
@@ -204,6 +207,18 @@ class PhoneTests(Service):
         see("Edit")
         time.sleep(1)
         shot("contact")
+        tap("Notes and Files")
+        tap("menu.txt")
+        x, y = wait(
+            lambda nodes: next(
+                (at for says, _, at in nodes if "save" in map(str.casefold, says)), None
+            ),
+            "Save",
+        )
+        self.addCleanup(shell, "rm", "-f", "/sdcard/Download/menu.txt")
+        shell("input", "tap", str(x), str(y))
+        see("Edit")
+        self.assertEqual(shell("cat", "/sdcard/Download/menu.txt"), "abc")
         back()
         see("New Contact")
 

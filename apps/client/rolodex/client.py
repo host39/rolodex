@@ -19,6 +19,7 @@ from .model import (
     Record,
     RolodexError,
     check_id,
+    check_photos,
     encode,
     parse_object,
     parse_url,
@@ -215,6 +216,7 @@ class Client:
 
     def create(self, data: dict) -> Record:
         validate(data)
+        check_photos(data.get("photos", []))
         self.check_key()
         identifier = str(uuid4())
         self._check_links(identifier, data.get("relationships", []))
@@ -237,6 +239,8 @@ class Client:
                     record.data.get("archived_on") or date.today().isoformat()
                 )
         validate(data)
+        known = record.data.get("photos", [])
+        check_photos([photo for photo in data.get("photos", []) if photo not in known])
         # A saved link can outlive its target, so only new links need one.
         saved = record.data.get("relationships", [])
         self._check_links(
@@ -303,7 +307,12 @@ class Client:
     def records(self):
         """Stream all records with their files, including archived entries."""
         for identifier, _ in self._versions():
-            yield self.get(identifier)
+            try:
+                record = self.get(identifier)
+            except NotFound:
+                # Deleted since the page was listed.
+                continue
+            yield record
 
     def summaries(self) -> list[Record]:
         """All records without file contents. Reads only what changed since the last call."""
