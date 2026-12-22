@@ -14,8 +14,12 @@ Dependencies point inward: adapters depend on the domain, never the reverse.
 
 ```mermaid
 flowchart TB
-  Web["apps/web (React)"] -->|loopback HTTP| Client["apps/client (Python)"]
-  Client -->|HTTP, ciphertext only| API["apps/api (axum)"]
+  Web["apps/web (React)"] --> Wasm["packages/wasm"]
+  Wasm --> Client["packages/client"]
+  Client --> Domain["packages/domain"]
+  Client -->|HTTP, encrypted| API["apps/api (axum)"]
+  Client --> Contracts["packages/contracts"]
+  API --> Contracts
   API --> Core["packages/core"]
   API --> DB["packages/database"]
   API --> MW["packages/middleware"]
@@ -26,13 +30,16 @@ flowchart TB
   Log --> Core
 ```
 
-- `packages/core`: the domain. Records, the revision rule, the service and the repository trait (port).
+- `packages/domain`: every rule for contacts, without IO or a clock. Only devices use it, because the server cannot read contacts.
+- `packages/client`: what a device does with a server ([ADR-002](./002-end-to-end-encryption.md)). Network and storage come in through a trait, so a browser and an installed app run the same code.
+- `packages/wasm`: that client for the browser.
+- `packages/contracts`: what a device and the server exchange.
+- `packages/core`: the server's domain. Encrypted records and files, the revision rule, the service and the repository trait (port).
 - `packages/database`: implements the trait with sqlx and owns the migrations.
 - `packages/middleware`, `packages/logger`: cross-cutting adapters.
-- `apps/api`: the HTTP adapter and composition root.
-- `apps/client`: the trusted client, in Python. It holds the key, so everything that needs plaintext lives there.
+- `apps/api`: the HTTP adapter and composition root. RSAuth brings accounts and sign-in.
 
-There is no contracts crate: the Python client and the web app do not share types with the server. The error body lives in `packages/middleware`, its only user. The server has no seed or readonly role, since only the client can produce a readable record.
+The server has no seed, since only a device can produce a readable contact.
 
 Cargo lets a crate see only what its `Cargo.toml` lists, and `pnpm boundaries` checks that those lists cross no forbidden edge.
 

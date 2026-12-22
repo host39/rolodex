@@ -42,11 +42,11 @@ jobs:
 
   # Cheap checks on the smallest runner (1 vCPU, no Docker, no Rust), so they fail fast.
   lint:
-    name: Lint and web
+    name: Lint
     needs: scope
     if: ${{ !cancelled() && (needs.scope.result != 'success' || needs.scope.outputs.web == 'true' || needs.scope.outputs.markdown == 'true') }}
     runs-on: ubuntu-slim
-    timeout-minutes: 10
+    timeout-minutes: 5
     steps:
       - name: Require a successful scope check
         if: needs.scope.result != 'success'
@@ -66,15 +66,8 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
 
-      - name: Install dependencies
-        env:
-          WEB: ${{ needs.scope.outputs.web }}
-        run: |
-          if [ "$WEB" = true ]; then
-            pnpm install --frozen-lockfile
-          else
-            pnpm --filter rolodex install --frozen-lockfile
-          fi
+      - name: Install the tools
+        run: pnpm --filter rolodex install --frozen-lockfile
 
       - name: Run Biome
         if: needs.scope.outputs.web == 'true'
@@ -84,20 +77,28 @@ jobs:
         if: needs.scope.outputs.markdown == 'true'
         run: pnpm check:markdown
 
-      - name: Type check
-        if: needs.scope.outputs.web == 'true'
-        run: pnpm type-check
-
-      - name: Build web
-        if: needs.scope.outputs.web == 'true'
-        run: pnpm --filter @rolodex/web build
-
-  browser:
-    name: Web browser tests
+  # The web app with its WebAssembly, in a browser with a real server.
+  web:
+    name: Web app
     needs: scope
     if: ${{ !cancelled() && (needs.scope.result != 'success' || needs.scope.outputs.web == 'true') }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      CARGO_TERM_COLOR: always
+    services:
+      postgres:
+        image: postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
+        env:
+          POSTGRES_DB: rolodex
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d rolodex"
+          --health-interval 2s
+          --health-retries 10
     steps:
       - name: Require a successful scope check
         if: needs.scope.result != 'success'
@@ -107,6 +108,21 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      - name: Setup Rust
+        run: rustup toolchain install stable --profile minimal --no-self-update --target wasm32-unknown-unknown
+
+      - name: Cache Cargo
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+
+      - name: Read the wasm-bindgen version
+        id: bindgen
+        run: echo "version=$(sed -n 's/^wasm-bindgen = "=\(.*\)"/\1/p' Cargo.toml)" >> "$GITHUB_OUTPUT"
+
+      - name: Install wasm-bindgen
+        uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
+        with:
+          tool: wasm-bindgen-cli@${{ steps.bindgen.outputs.version }}
 
       - name: Setup pnpm
         uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
@@ -120,11 +136,20 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Build web
+      - name: Build the WebAssembly
+        run: make wasm
+
+      - name: Type check
+        run: pnpm type-check
+
+      - name: Build
         run: pnpm --filter @rolodex/web build
 
       - name: Install the browser
         run: pnpm --filter @rolodex/web exec playwright install --with-deps chromium
+
+      - name: Build the server
+        run: cargo build --locked -p rolodex-api
 
       - name: Run browser tests
         run: pnpm test
@@ -184,7 +209,9 @@ jobs:
           cargo fetch --locked
 
       - name: Prepare API env for CI
-        run: cp apps/api/.env.sample apps/api/.env.local
+        run: |
+          cp apps/api/.env.sample apps/api/.env.local
+          cargo run --locked -q -p rolodex-api -- secrets >> apps/api/.env.local
 
       - name: Run migrations
         run: make migrate
@@ -206,25 +233,23 @@ jobs:
         run: cargo test --workspace --locked
 
       - name: Run database tests
-        run: bash scripts/with-env.sh apps/api/.env.local cargo test --workspace -- --ignored
+        run: make test-server
 
-      - name: Build API
-        run: cargo build --release --locked -p rolodex-api -p rolodex-database
+  image:
+    name: Server image
+    needs: scope
+    if: ${{ !cancelled() && (needs.scope.result != 'success' || needs.scope.outputs.image == 'true') && github.event_name != 'push' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Require a successful scope check
+        if: needs.scope.result != 'success'
+        run: exit 1
 
-      # The script starts and removes its own PostgreSQL containers.
-      - name: Run API tests
-        run: cargo build --locked && python3 scripts/test_api.py
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
-      - name: Verify the trusted client
-        run: |
-          python3 -m venv .venv
-          . .venv/bin/activate
-          python -m pip install './apps/client[mcp]'
-          python -m unittest discover -s apps/client/tests
-          python scripts/test_client_live.py
-
-      - name: Verify the static container and manual migration command
-        if: needs.scope.outputs.image == 'true' && github.event_name != 'push'
-        run: |
-          docker build -f apps/api/Dockerfile -t rolodex-api:ci .
-          docker run --rm --read-only --network host --env-file apps/api/.env.local rolodex-api:ci migrate
+      - name: Build, start, back up and restore
+        run: bash scripts/test-deployment.sh

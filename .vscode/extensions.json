@@ -5,7 +5,6 @@
     "biomejs.biome",
     "davidanson.vscode-markdownlint",
     "editorconfig.editorconfig",
-    "redhat.vscode-yaml",
-    "ms-python.python"
+    "redhat.vscode-yaml"
   ]
 }

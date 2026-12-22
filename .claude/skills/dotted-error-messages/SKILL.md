@@ -15,7 +15,7 @@ Errors and logs use **two channels** (see the `structured-logging` rule):
 
 | Channel | Message style | Examples |
 | --- | --- | --- |
-| `tracing` macros, `DomainError::Internal`, infrastructure error enums | Dotted keys | `middleware.error.internal`, `database.env.invalid DATABASE_URL` |
+| `tracing` macros, `DomainError::Internal`, infrastructure error enums | Dotted keys | `middleware.error.internal`, `database.env.invalid DB_HOST` |
 | Every other `DomainError` variant | Human-readable | `"The revision is stale."`, `"The record is too short."` |
 
 Do **not** use dotted keys as client-facing `DomainError` messages, and do not put human prose in log keys.
@@ -41,7 +41,7 @@ tracing::info!(bind, "api.server.listening");
 DomainError::internal("database.records.insert.failed", error)
 
 // Config parsing collects every invalid variable after the key
-// "api.config.env.invalid ROLODEX_TOKEN, AUTO_MIGRATE"
+// "api.config.env.invalid PORT, AUTO_MIGRATE"
 ```
 
 The record routes answer `503` with a generic message and log the key, never the source. `HttpError` answers any other `Internal` with `500`. Keys never reach clients.

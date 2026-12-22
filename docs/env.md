@@ -1,24 +1,42 @@
 # Environment Variables
 
-`make setup` copies `apps/api/.env.sample` to `apps/api/.env.local`. Set `ROLODEX_TOKEN` there before `make dev`.
+`make setup` copies `apps/api/.env.sample` to `apps/api/.env.local` and adds fresh secrets. A real server reads `deploy/.env` ([container deployment](deployment-container.md)).
 
-Rust binaries read the process environment only. `scripts/with-env.sh <file> <command>` loads a file first (variables already set in the shell win), which is how `make dev`, `make migrate` and the [Postgres tests](../CLAUDE.md#local-checks) use `apps/api/.env.local`. Blank values count as unset.
+Rust binaries read the process environment only. `scripts/with-env.sh <file> <command>` loads a file first (variables already set in the shell win), which is how `make dev`, `make migrate` and the [database tests](../CLAUDE.md#local-checks) use `apps/api/.env.local`. Blank values count as unset.
 
-Invalid or missing variables stop the process with a dotted key and every offending name, for example `api.config.env.invalid ROLODEX_TOKEN`.
+Invalid or missing variables stop the process with a dotted key and every offending name, for example `api.config.env.invalid PORT`.
 
-## API
+## Server
 
-| Variable | Required | Default | Description |
-| --- | --- | --- | --- |
-| `ROLODEX_TOKEN` | Yes, to serve | none | The bearer token: at least 32 printable ASCII characters without spaces |
-| `DATABASE_URL` | Yes | none | Postgres connection URL. `sslmode` controls TLS |
-| `BIND` | No | `127.0.0.1:3000` | Listen address (`0.0.0.0:3000` in the image). `server probe` connects to it |
-| `AUTO_MIGRATE` | No | `true` | Apply pending migrations before listening. `false` requires [manually applied migrations](./deployment-container.md#migrations) and only verifies their history |
-| `ENVIRONMENT` | No | `production` | `local` writes readable log lines, every other value JSON |
-| `LOG_LEVEL` | No | `warn` | `debug`, `info`, `warn` or `error` |
+| Variable | Default | Description |
+| --- | --- | --- |
+| `ENVIRONMENT` | none, `production` in Compose | `local` writes readable log lines and turns off TLS to the database, every other environment writes JSON |
+| `HOST`, `PORT` | `127.0.0.1`, `3000` | Where the server listens. The image listens on `0.0.0.0` inside its container |
+| `LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error` |
+| `WEB_DIR` | none, set in the image | Folder with the built web app. Without it the server only has its API |
+| `ACCOUNT_STORAGE_MB` | `2048` | Most that one account can store, photos and files included |
+| `CORS_ALLOWED_ORIGINS` | none | Exact origins of web apps on other hosts, separated by commas |
+| `AUTO_MIGRATE` | `true` | Apply pending migrations before listening. `false` requires [manually applied migrations](deployment-container.md#migrations) and only verifies their history |
 
-`server migrate` and `make migrate` need `DATABASE_URL` only.
+## Database
 
-## Trusted Client
+| Variable | Default | Description |
+| --- | --- | --- |
+| `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD` | set by Compose except the password | The PostgreSQL database |
+| `DB_SSL`, `DB_SSL_ROOT_CERT` | on outside `local` | Encrypts the connection to the database and checks its certificate |
 
-See the [client guide](../apps/client/README.md).
+`server migrate` and `make migrate` need these only.
+
+## Sign-In
+
+RSAuth describes [every `AUTH_` setting](https://github.com/atb00ker/rsauth/blob/main/docs/integration.md#4-configure). These matter for Rolodex.
+
+| Variable | Default | Description |
+| --- | --- | --- |
+| `AUTH_OPAQUE_SETUP`, `AUTH_ENCRYPTION_KEY` | none | Written by `server secrets`, once. With another setup nobody can sign in with a password anymore |
+| `AUTH_SETUP_TOKEN` | none | Needed for the first account, which becomes the administrator |
+| `AUTH_METHODS` | `password` | The web app signs in with a password and needs `password` here |
+| `AUTH_REGISTRATION` | `off` | Who may create further accounts: `off`, `pending` (an administrator approves) or `open` |
+| `AUTH_TRUSTED_PROXIES` | none | The address of the reverse proxy, so that limits for failed sign-ins count each client |
+
+The key vault (`AUTH_VAULT`) is always on, because every account is encrypted.

@@ -20,13 +20,16 @@ Dependencies point inward: adapters depend on the domain, never the reverse. See
 
 | Crate / app | Contains | Must NOT depend on |
 | --- | --- | --- |
-| `packages/core` (`rolodex-core`) | Records, the revision rule, the service, the repository trait, `DomainError` | `axum`, `sqlx`, `tower`, `hyper`, database, middleware, logger, apps |
+| `packages/domain` (`rolodex-domain`) | Every rule for contacts: validation, search, links, duplicates, import and export | IO, encryption, a clock, every other crate |
+| `packages/client` (`rolodex-client`) | What a device does: sign in, unlock, encrypt, sync, files | The server's crates, a browser, storage. Those come in through `Device` |
+| `packages/wasm` (`rolodex-wasm`) | The client for a browser | (only translates) |
+| `packages/contracts` (`rolodex-contracts`) | What clients and server exchange | Every other crate |
+| `packages/core` (`rolodex-core`) | Encrypted records, the revision rule, the service, the repository trait, `DomainError` | `axum`, `sqlx`, `tower`, `hyper`, database, middleware, logger, apps |
 | `packages/database` (`rolodex-database`) | Postgres pool, env parsing, migrations, the sqlx repository | apps, middleware, `axum` |
-| `packages/middleware` (`rolodex-middleware`) | Bearer auth, error handler and body, request id, request logger, extractors | database, `sqlx` |
+| `packages/middleware` (`rolodex-middleware`) | The signed-in caller, CORS, error handler and body, request id, request logger, extractors | database, `sqlx` |
 | `packages/logger` (`rolodex-logger`) | tracing subscriber setup | database, `sqlx` |
-| `apps/api` (`rolodex-api`) | Composition root, routes, entrypoints | (may use every crate above) |
-| `apps/client` (Python) | Encryption, search, the local web service, MCP, phone sync | The server's internals. It only speaks the [HTTP API](../../../README.md#vault-api) |
-| `apps/web` (`@rolodex/web`) | Screens of the local web service | The vault API and the key |
+| `apps/api` (`rolodex-api`) | Composition root, routes, entrypoints | `packages/domain` and `packages/client`, except in tests |
+| `apps/web` (`@rolodex/web`) | Screens and the browser's storage | Rules for contacts, encryption and the server's API. It asks `packages/wasm` |
 
 `boundaries.config.mjs` encodes the crate rules; `pnpm boundaries` checks them against `cargo metadata`. Read each rule's `comment` when unsure.
 

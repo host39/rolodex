@@ -27,7 +27,7 @@ expect() {
   fi
 }
 
-mkdir -p apps/api apps/web/src apps/client/rolodex apps/dap apps/apk packages/core
+mkdir -p apps/api apps/web/src packages/core deploy
 touch README.md
 commit
 base=$(git rev-parse HEAD)
@@ -37,7 +37,7 @@ expect push invalid "$full"
 expect pull_request "$base" "$full"
 touch apps/api/server.rs
 commit
-expect pull_request "$base" 'true false false false'
+expect pull_request "$base" 'true true false false'
 expect pull_request "${base:0:32}" "$full"
 if [[ "$1" == sha256 ]]; then
   expect pull_request "${base:0:40}" "$full"
@@ -51,22 +51,19 @@ commit
 expect push "$(git rev-parse HEAD^)" 'false true false false'
 touch packages/core/record.rs
 commit
-expect push "$(git rev-parse HEAD^)" 'true false false false'
-touch apps/client/rolodex/web.py
-commit
 expect push "$(git rev-parse HEAD^)" 'true true false false'
-touch apps/dap/main.rs apps/apk/build.gradle.kts
+touch rustfmt.toml
 commit
-expect push "$(git rev-parse HEAD^)" 'false false false false'
-touch apps/api/Dockerfile
+expect push "$(git rev-parse HEAD^)" 'true false false false'
+touch apps/api/Dockerfile deploy/compose.yml
 commit
-expect push "$(git rev-parse HEAD^)" 'true false false true'
+expect push "$(git rev-parse HEAD^)" 'false false false true'
 touch 'new notes.md'
 commit
 expect push "$(git rev-parse HEAD^)" 'false false true false'
 touch Cargo.lock
 commit
-expect push "$(git rev-parse HEAD^)" 'true false false true'
+expect push "$(git rev-parse HEAD^)" 'true true false true'
 touch unknown
 commit
 expect push "$(git rev-parse HEAD^)" "$full"

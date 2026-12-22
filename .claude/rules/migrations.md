@@ -11,7 +11,7 @@ Use [DotMCP compatibility](https://github.com/atb00ker/dotmcp/blob/main/developm
 
 1. Scaffold a new SQL pair with `make migrations name=<snake_case_name>` when needed. Review both the forward change and its exact rollback. Follow [column alignment](postgres-column-alignment.md).
 2. Implement queries in `packages/database/src/repositories/` and keep `client::ready` checking the columns the API needs.
-3. Verify the affected path on an isolated PostgreSQL instance; `scripts/test_api.py` starts one. A changed baseline checksum requires recreating a disposable fixture. Leave any configured database reset to the developer.
+3. Verify the affected path on an isolated PostgreSQL instance with `make test-server`. A changed baseline checksum requires recreating a disposable fixture. Leave any configured database reset to the developer.
 4. Check the [migration settings](../../docs/deployment-container.md#migrations). Server startup can change the configured database. Use an isolated environment for integration checks.
 
 The [migration edit hook](../hooks/deny-migration-edits.py) is dormant before 1.0.0. The [version workflow](../skills/version-bump/SKILL.md) enables it at 1.0.0.

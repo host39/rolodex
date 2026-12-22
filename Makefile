@@ -1,36 +1,44 @@
-.PHONY: help install update update-latest setup dev dev-api dev-web run-api migrate migrations test audit check build clean
+.PHONY: help install tools wasm update update-latest setup dev dev-api dev-web run-api migrate migrations test test-server test-web audit check build clean
 
 .DEFAULT_GOAL := help
 
 API_ENV := apps/api/.env.local
 WITH_API_ENV := bash scripts/with-env.sh $(API_ENV)
-VENV := .venv
-PYTHON := $(VENV)/bin/python
+# The server for the database tests. Each test makes a database of its own on it.
+TEST_DATABASE ?= postgres://postgres:postgres@localhost:5432/postgres
+WASM_BINDGEN = $(shell sed -n 's/^wasm-bindgen = "=\(.*\)"/\1/p' Cargo.toml)
 
 help:
 	@echo "Targets:"
-	@echo "  install        Install pnpm, Cargo, and Python client dependencies"
+	@echo "  install        Install pnpm and Cargo dependencies"
+	@echo "  tools          Install the wasm32 target and the wasm-bindgen command once"
+	@echo "  wasm           Build the encryption and contact rules for the web app"
 	@echo "  update         Update dependencies within semver ranges"
 	@echo "  update-latest  Update pnpm dependencies to latest stable (Cargo: see README)"
-	@echo "  setup          Install, copy env, start Postgres, migrate"
+	@echo "  setup          Install, create the env file with secrets, start Postgres, migrate"
 	@echo "  dev            Start Postgres, then run API (:3000) + web (:4000)"
 	@echo "  dev-api        Start Postgres, then run the API only"
-	@echo "  dev-web        Run the web dev server only"
+	@echo "  dev-web        Run the web dev server only (after \`make wasm\`)"
 	@echo "  migrate        Apply migrations"
 	@echo "  migrations     Scaffold a migration pair (name=<name>)"
-	@echo "  test           Rust, Python client, and browser tests (needs a Playwright browser)"
+	@echo "  test           Rust tests without a database"
+	@echo "  test-server    Rust tests that need Postgres"
+	@echo "  test-web       Browser tests against a real server (needs Postgres, psql and a Playwright browser)"
 	@echo "  audit          Dependency advisories, licenses, and sources (needs cargo-deny and the network)"
-	@echo "  check          Format, lint, type-check, test, and check dependency boundaries"
-	@echo "  build          Release API binary + production web bundle"
-	@echo "  native-check   rustfmt, clippy, and tests of the Tauri app (needs WebKitGTK)"
-	@echo "  android        Lint and build the Android app (needs the Android SDK and Java 21)"
+	@echo "  check          Format, lint, type-check, build the web app, run tests without a database, and check boundaries"
+	@echo "  build          Release server + production web bundle"
 	@echo "  clean          Wipe build output, dependencies, and the development database volume"
 
 install:
 	pnpm install
 	cargo fetch
-	python3 -m venv $(VENV)
-	$(PYTHON) -m pip install -e './apps/client[mcp]'
+
+tools:
+	rustup target add wasm32-unknown-unknown
+	cargo install wasm-bindgen-cli --version $(WASM_BINDGEN) --locked
+
+wasm:
+	sh scripts/build-wasm.sh
 
 update:
 	pnpm update
@@ -41,11 +49,11 @@ update-latest:
 	cargo update
 
 setup: install
-	cp -n apps/api/.env.sample apps/api/.env.local 2>/dev/null || true
+	test -f $(API_ENV) || { cp apps/api/.env.sample $(API_ENV) && cargo run -q -p rolodex-api -- secrets >> $(API_ENV); }
 	pnpm db:start
 	$(MAKE) --no-print-directory migrate
 
-dev:
+dev: wasm
 	pnpm db:start
 	$(MAKE) --no-print-directory -j 2 run-api dev-web
 
@@ -67,17 +75,22 @@ migrations:
 
 test:
 	cargo test --workspace
-	$(PYTHON) -m unittest discover -s apps/client/tests
-	pnpm --filter @rolodex/web build
-	pnpm test
 
-check:
+test-server:
+	DATABASE_URL=$(TEST_DATABASE) $(WITH_API_ENV) cargo test --workspace -- --ignored
+
+test-web: wasm
+	pnpm --filter @rolodex/web build
+	$(WITH_API_ENV) pnpm test
+
+check: wasm
 	cargo fmt --all
 	pnpm check:fix:all
 	pnpm check:markdown:fix
 	cargo clippy --workspace --all-targets --all-features -- -D warnings
 	bash scripts/lint-rust-imports.sh
 	pnpm type-check
+	pnpm --filter @rolodex/web build
 	$(MAKE) --no-print-directory test
 	pnpm boundaries
 
@@ -85,20 +98,15 @@ check:
 audit:
 	@command -v cargo-deny >/dev/null || (echo "Install cargo-deny first: cargo install --locked cargo-deny" && false)
 	cargo deny --all-features check
-	cargo deny --all-features --manifest-path apps/dap/Cargo.toml check
 	pnpm audit --prod
 
-build:
+build: wasm
 	cargo build --release -p rolodex-api -p rolodex-database
 	pnpm --filter @rolodex/web build
 
 clean:
 	docker compose down -v
 	cargo clean
-	cargo clean --manifest-path apps/dap/Cargo.toml
-	rm -rf apps/apk/.gradle apps/apk/build apps/apk/app/build
 	find . -name node_modules -type d -prune -exec rm -rf {} +
 	find . \( -name dist -o -name test-results -o -name playwright-report \) -type d -prune -exec rm -rf {} +
-
-# Desktop and Android apps.
-include native.mk
+	rm -rf apps/web/wasm

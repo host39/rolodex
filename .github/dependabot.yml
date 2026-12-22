@@ -10,11 +10,8 @@ updates:
       dev-dependencies:
         dependency-type: development
 
-  # The Tauri app keeps its own lock file (`apps/dap/Cargo.lock`).
   - package-ecosystem: cargo
-    directories:
-      - /
-      - /apps/dap
+    directory: /
     schedule:
       interval: weekly
     cooldown:
@@ -24,21 +21,6 @@ updates:
         patterns:
           - "*"
 
-  # The trusted client's pinned Python packages.
-  - package-ecosystem: pip
-    directory: /apps/client
-    schedule:
-      interval: weekly
-    cooldown:
-      default-days: 7
-
-  - package-ecosystem: gradle
-    directory: /apps/apk
-    schedule:
-      interval: monthly
-    cooldown:
-      default-days: 7
-
   - package-ecosystem: github-actions
     directory: /
     schedule:
@@ -46,7 +28,7 @@ updates:
     cooldown:
       default-days: 7
 
-  # Image digests: the API's build stage and the local Postgres. The Postgres service in
+  # Image digests: the build stages of the server and the local Postgres. The Postgres service in
   # `.github/workflows/code-quality.yml` follows `docker-compose.yml` by hand.
   - package-ecosystem: docker
     directory: /apps/api
@@ -63,7 +45,7 @@ updates:
       interval: monthly
     cooldown:
       default-days: 7
-    # A new Postgres major cannot open the vault's files without a dump and restore.
+    # A new Postgres major cannot open the old files without a dump and restore.
     ignore:
       - dependency-name: postgres
         update-types: ["version-update:semver-major"]
