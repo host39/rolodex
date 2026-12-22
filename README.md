@@ -48,7 +48,7 @@ Send `Authorization: Bearer <ROLODEX_TOKEN>` on every `/v1/records` request. Thi
 | `PUT /v1/records/<uuid>` | Binary envelope of 28 bytes to 16 MiB. Send the quoted expected revision in `If-Match`, or `"0"` to create. A successful write returns 204 and the new `ETag`. |
 | `DELETE /v1/records/<uuid>` | Removes the record for good. Send the quoted current revision in `If-Match`. Returns 204, or 412 when the revision is stale or the record is gone. |
 
-Failures carry a JSON body with `error`, `code` and `requestId`; clients act on the status. Missing or incorrect credentials return 401. Invalid input returns 400, oversized input 413, a missing precondition 428 and a stale precondition 412. Retry 429 and 503 after a delay. After a write timeout, fetch the current revision before deciding whether to retry.
+Failures carry a JSON body with `error`, `code` and `requestId`; clients act on the status. Missing or incorrect credentials return 401. Invalid input returns 400, a wrong method 405, oversized input 413, a missing precondition 428 and a stale precondition 412. Retry 429 and 503 after a delay. After a write timeout, fetch the current revision before deciding whether to retry.
 
 ## Development
 
