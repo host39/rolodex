@@ -39,7 +39,8 @@ updates:
     cooldown:
       default-days: 7
 
-  # Image digests: the API's build stage and the Compose database.
+  # Image digests: the API's build stage and the local Postgres. The Postgres service in
+  # `.github/workflows/code-quality.yml` follows `docker-compose.yml` by hand.
   - package-ecosystem: docker
     directory: /apps/api
     schedule:
@@ -48,8 +49,14 @@ updates:
       default-days: 7
 
   - package-ecosystem: docker-compose
-    directory: /
+    directories:
+      - /
+      - /deploy
     schedule:
       interval: monthly
     cooldown:
       default-days: 7
+    # A new Postgres major cannot open the vault's files without a dump and restore.
+    ignore:
+      - dependency-name: postgres
+        update-types: ["version-update:semver-major"]

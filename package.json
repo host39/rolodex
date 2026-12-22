@@ -11,8 +11,12 @@
     "check:fix:all": "biome check --write .",
     "check:markdown": "markdownlint \"**/*.md\"",
     "check:markdown:fix": "markdownlint \"**/*.md\" --fix",
-    "type-check": "pnpm -r --if-present type-check",
+    "type-check": "pnpm -r --parallel --if-present type-check",
     "test": "pnpm -r --if-present test",
+    "db:start": "docker compose up -d --wait",
+    "db:stop": "docker compose down",
+    "db:reset": "docker compose down -v && docker compose up -d --wait",
+    "boundaries": "node scripts/boundaries.mjs",
     "update": "pnpm up -r",
     "update-latest": "pnpm up -r --latest"
   },

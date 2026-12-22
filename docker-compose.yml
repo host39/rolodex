@@ -1,31 +1,24 @@
+# Development database only; `deploy/compose.yml` runs the vault. Its own project name keeps
+# `make clean` away from the vault's volume.
+name: rolodex-dev
+
 services:
-  database:
-    image: postgres:17-alpine
-    environment:
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set a random hex password}
-      POSTGRES_DB: rolodex
-    volumes:
-      - vault:/var/lib/postgresql/data
-    healthcheck:
-      test: ["CMD", "pg_isready", "-U", "postgres", "-d", "rolodex"]
-      interval: 5s
-      retries: 10
-  api:
-    build:
-      context: .
-      dockerfile: apps/api/Dockerfile
-    environment:
-      DATABASE_URL: postgres://postgres:${POSTGRES_PASSWORD}@database/rolodex
-      ROLODEX_TOKEN: ${ROLODEX_TOKEN:?Set a random bearer token}
-      AUTO_MIGRATE: ${AUTO_MIGRATE:-true}
-    depends_on:
-      database:
-        condition: service_healthy
+  postgres:
+    # The major version the deployed vault runs.
+    image: postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
     ports:
-      - "127.0.0.1:3000:3000"
+      - "127.0.0.1:5432:5432"
+    environment:
+      POSTGRES_DB: rolodex
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD", "/server", "probe"]
-      interval: 10s
-      timeout: 6s
+      test: ["CMD-SHELL", "pg_isready -U postgres -d rolodex"]
+      interval: 2s
+      timeout: 5s
+      retries: 10
+
 volumes:
-  vault:
+  postgres_data:

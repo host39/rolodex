@@ -1,0 +1,43 @@
+# The self-hosted vault: Postgres and the API image. Start it from the repository root:
+#   docker compose -f deploy/compose.yml --env-file .env up -d --build
+# The project name keeps the volume that holds the vault.
+name: rolodex
+
+services:
+  database:
+    # The vault volume holds Postgres 17 files; a new major version needs a dump and restore.
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set a random hex password}
+      POSTGRES_DB: rolodex
+    volumes:
+      - vault:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres", "-d", "rolodex"]
+      interval: 5s
+      retries: 10
+  api:
+    build:
+      context: ..
+      dockerfile: apps/api/Dockerfile
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    environment:
+      DATABASE_URL: postgres://postgres:${POSTGRES_PASSWORD}@database/rolodex
+      ROLODEX_TOKEN: ${ROLODEX_TOKEN:?Set a random bearer token}
+      AUTO_MIGRATE: ${AUTO_MIGRATE:-true}
+    depends_on:
+      database:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:3000:3000"
+    healthcheck:
+      test: ["CMD", "/server", "probe"]
+      interval: 10s
+      timeout: 6s
+
+volumes:
+  vault:
