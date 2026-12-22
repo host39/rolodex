@@ -47,6 +47,7 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
+          cache: gradle
 
       - name: Install the web app's packages
         run: pnpm install --frozen-lockfile
