@@ -1,4 +1,4 @@
-# Trusted Rolodex client
+# Trusted Rolodex Client
 
 Run on a trusted POSIX machine with Python 3.11 or later. From this directory, install and test in a virtual environment.
 
@@ -11,7 +11,7 @@ python -m unittest discover -s tests
 
 Set `ROLODEX_URL` to the service origin (HTTPS, or HTTP on loopback) and load the owner's `ROLODEX_TOKEN` into the environment from a secret manager. For a new vault, run `rolodex init` once. Keep the 32-byte key in a private directory at `~/.config/rolodex/key` or set `ROLODEX_KEY_FILE`. Back it up securely away from the service. Restore the same key with mode 0600 on another trusted machine. Losing the key makes the records unreadable. Replacing a token does not replace the encryption key.
 
-## Create and edit
+## Create and Edit
 
 Run `rolodex create` with a JSON object on standard input. Only `name` is required. Treat input files, shell history and output as private. The example uses synthetic data.
 
@@ -43,11 +43,11 @@ Use `{"type":"spouse","id":"…"}` with an existing record UUID in place of the 
 
 Use `photos` with the same fields as attachments and standard base64. Original JPEG, PNG and WebP photos up to 40 megapixels are preserved. Attachments are opaque and should be treated as untrusted. The limit is 10 photos, 10 attachments and 16 MiB total after base64, JSON and encryption. Other collections allow 100 entries.
 
-## Privacy boundary
+## Privacy Boundary
 
 The local client encrypts UTF-8 JSON using AES-256-GCM. The binary envelope contains the ASCII marker RDX1, a random 12-byte nonce, ciphertext and a 16-byte authentication tag. Associated data concatenates RDX1, the canonical ASCII UUID and the unsigned 8-byte big-endian revision. The service sees IDs, revisions, record sizes, timing and access patterns. A malicious service can omit records or replay complete older versions. Protect the owner token and trust the client machine with all plaintext. A reserved encrypted record verifies the local key before new records can be created in the vault. Phone selection defaults to off.
 
-## Search, archive and restore
+## Search, Archive and Restore
 
 Run `rolodex search` for the alphabetical active list or `rolodex search "west library"` to narrow it. Every case-insensitive word must occur somewhere in the record. Search includes meeting place, tags, compact numbers, custom labels and values, dates, relationship types, linked IDs, outward names and filenames. Use `links` to see linked contacts by name. File contents are excluded.
 

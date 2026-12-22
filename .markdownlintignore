@@ -1,0 +1,8 @@
+node_modules
+target
+.venv
+playwright-report
+test-results
+# The product idea and requirements are the owner's words, kept verbatim.
+docs/product/idea.md
+docs/product/requirements.md

@@ -12,7 +12,7 @@
 
 Contact management you own. Self-hosted, on a server you run.
 
-## Run the vault
+## Run the Vault
 
 Install Docker and Compose. Create a private `.env` in this directory with two independently generated random secrets.
 
@@ -50,14 +50,13 @@ Send `Authorization: Bearer <ROLODEX_TOKEN>` on every `/v1/records` request. Thi
 
 Missing or incorrect credentials return 401. Invalid input returns 400, oversized input 413, a missing precondition 428 and a stale precondition 412. Retry 429 and 503 after a delay. After a write timeout, fetch the current revision before deciding whether to retry.
 
-## Backend development
+## Development
 
 ```sh
-cargo fmt --all --check
-cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
-cargo test --locked --workspace
+make install
+make check
 cargo build --locked
 python3 scripts/test_api.py
 ```
 
-The API test starts and stops its own Docker PostgreSQL instance. The RustInit adaptations cover the Cargo workspace, API and database split, reversible SQLx migration, formatting, branch guard, Compose and CI. The single-owner vault uses a bearer secret and has no account system. RustInit's account examples, sample pages, release tooling and native shells are outside the backend scaffold. To activate the optional local pre-push guard, run `git config --local core.hooksPath hooks`.
+`make help` lists the targets. The API test starts and stops its own Docker PostgreSQL instance. `cargo update` in `make update` has no release cooldown; see [dependency updates](docs/dependency-updates.md). The RustInit adaptations cover the Cargo workspace, API and database split, reversible SQLx migration, formatting, branch guard, Compose, tooling and CI. The single-owner vault uses a bearer secret and has no account system. RustInit's account examples, sample pages and release tooling are left out. `make install` turns on the Git hooks in `.husky/`.
