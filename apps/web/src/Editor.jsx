@@ -1,5 +1,5 @@
-import React, { useState } from "react";
 import { ImagePlus, Plus, Trash2 } from "lucide-react";
+import React, { useState } from "react";
 import { Dialog, Icon, Toggle } from "./shared";
 
 async function media(file) {
@@ -23,9 +23,7 @@ export function Editor({ record, save, close }) {
   const [extra, setExtra] = useState(!!record),
     [sync, setSync] = useState(original.phone_sync);
   const [custom, setCustom] = useState(
-    Object.entries(original.custom || {}).filter(
-      ([key]) => !known.includes(key),
-    ),
+    Object.entries(original.custom || {}).filter(([key]) => !known.includes(key))
   );
   const [photos, setPhotos] = useState(original.photos || []),
     [choose, setChoose] = useState(false);
@@ -64,23 +62,18 @@ export function Editor({ record, save, close }) {
         .filter(Boolean) || [];
     const fields = Object.fromEntries(custom);
     if (
-      custom.some(
-        ([key, val]) => !key.trim() || !val.trim() || known.includes(key),
-      ) ||
+      custom.some(([key, val]) => !key.trim() || !val.trim() || known.includes(key)) ||
       Object.keys(fields).length !== custom.length
     ) {
       setError("Use Unique Custom Field Names and Enter a Value");
       return;
     }
     for (const key of known)
-      if (read(key))
-        fields[key] = touched(key) ? read(key) : original.custom?.[key];
+      if (read(key)) fields[key] = touched(key) ? read(key) : original.custom?.[key];
     const dates = { ...original.dates };
     if (read("Birthday")) dates.Birthday = read("Birthday");
     else delete dates.Birthday;
-    const name = [read("First Name"), read("Last Name")]
-      .filter(Boolean)
-      .join(" ");
+    const name = [read("First Name"), read("Last Name")].filter(Boolean).join(" ");
     const data = {
       name,
       work: read("Job Title"),
@@ -114,21 +107,15 @@ export function Editor({ record, save, close }) {
     };
     for (let [key, val] of Object.entries(data)) {
       if (record && sources[key] && !sources[key].some(touched)) continue;
-      if (
-        key !== "name" &&
-        (!val || !Object.keys(val).length) &&
-        typeof val !== "boolean"
-      )
+      if (key !== "name" && (!val || !Object.keys(val).length) && typeof val !== "boolean")
         val = undefined;
       if (
         key === "custom" &&
-        Object.keys(fields).length ===
-          Object.keys(original.custom || {}).length &&
+        Object.keys(fields).length === Object.keys(original.custom || {}).length &&
         Object.entries(fields).every(([k, v]) => original.custom?.[k] === v)
       )
         continue;
-      if (JSON.stringify(val) !== JSON.stringify(original[key]))
-        changes[key] = val ?? null;
+      if (JSON.stringify(val) !== JSON.stringify(original[key])) changes[key] = val ?? null;
     }
     if (!Object.keys(changes).length) {
       close();
@@ -180,10 +167,7 @@ export function Editor({ record, save, close }) {
               onClick={() => setChoose(true)}
             >
               {photos[0] ? (
-                <img
-                  alt=""
-                  src={"data:" + photos[0].mime + ";base64," + photos[0].data}
-                />
+                <img alt="" src={"data:" + photos[0].mime + ";base64," + photos[0].data} />
               ) : (
                 <ImagePlus />
               )}
@@ -210,9 +194,7 @@ export function Editor({ record, save, close }) {
           <div hidden={!extra}>
             <div className="grid">
               {known.slice(1).map((key) => (
-                <React.Fragment key={key}>
-                  {input(key, original.custom?.[key])}
-                </React.Fragment>
+                <React.Fragment key={key}>{input(key, original.custom?.[key])}</React.Fragment>
               ))}
               {input("Birthday", original.dates?.Birthday, "date")}
               {input("Likes", original.likes?.join("\n"), "lines")}
@@ -221,8 +203,7 @@ export function Editor({ record, save, close }) {
             {input("Profile Links", original.profiles?.join("\n"), "lines")}
             {input("Notes", original.notes, "lines")}
             <small>
-              Enter One Phone Number, Preference or Link per Line. Separate
-              Labels With Commas.
+              Enter One Phone Number, Preference or Link per Line. Separate Labels With Commas.
             </small>
             {custom.map((pair, index) => (
               <div className="row" key={index}>
@@ -236,10 +217,8 @@ export function Editor({ record, save, close }) {
                           custom.map((entry, i) =>
                             i !== index
                               ? entry
-                              : entry.map((text, j) =>
-                                  j === position ? event.target.value : text,
-                                ),
-                          ),
+                              : entry.map((text, j) => (j === position ? event.target.value : text))
+                          )
                         )
                       }
                     />
@@ -247,36 +226,26 @@ export function Editor({ record, save, close }) {
                 ))}
                 <Icon
                   name="Remove Field"
-                  onClick={() =>
-                    setCustom(custom.filter((_, i) => i !== index))
-                  }
+                  onClick={() => setCustom(custom.filter((_, i) => i !== index))}
                 >
                   <Trash2 />
                 </Icon>
               </div>
             ))}
-            <button
-              type="button"
-              onClick={() => setCustom([...custom, ["", ""]])}
-            >
+            <button type="button" onClick={() => setCustom([...custom, ["", ""]])}>
               <Plus />
               Custom Field
             </button>
             <label>
               Attach a File
-              <input
-                type="file"
-                onChange={(event) => upload(event.target.files[0], false)}
-              />
+              <input type="file" onChange={(event) => upload(event.target.files[0], false)} />
             </label>
             {files.map((file, i) => (
               <div key={i} className="row">
                 {file.name}
                 <Icon
                   name="Remove File"
-                  onClick={() =>
-                    setFiles(files.filter((_, index) => index !== i))
-                  }
+                  onClick={() => setFiles(files.filter((_, index) => index !== i))}
                 >
                   <Trash2 />
                 </Icon>
@@ -340,9 +309,7 @@ export function AddRelation({ people, record, save, close }) {
     setBusy(true);
     const link = {
       type,
-      ...(target
-        ? { id: person }
-        : { name: event.target.elements.external.value }),
+      ...(target ? { id: person } : { name: event.target.elements.external.value }),
     };
     try {
       await save({
@@ -360,10 +327,7 @@ export function AddRelation({ people, record, save, close }) {
       <form onSubmit={submit}>
         <label>
           Person
-          <select
-            value={person}
-            onChange={(event) => setPerson(event.target.value)}
-          >
+          <select value={person} onChange={(event) => setPerson(event.target.value)}>
             <option value="">Name Only</option>
             {people
               .filter((item) => item.id !== record.id)
@@ -382,11 +346,7 @@ export function AddRelation({ people, record, save, close }) {
         )}
         <label>
           Relationship
-          <input
-            required
-            value={type}
-            onChange={(event) => setType(event.target.value)}
-          />
+          <input required value={type} onChange={(event) => setType(event.target.value)} />
         </label>
         <div className="wrap">
           {[

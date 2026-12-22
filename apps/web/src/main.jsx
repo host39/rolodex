@@ -1,36 +1,36 @@
-import React, { useEffect, useState, useRef } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import "@fontsource-variable/inter";
 import "@fontsource-variable/outfit";
 import {
-  Search,
-  Sparkles,
-  Ellipsis,
-  Settings as Gear,
-  ArrowUpDown,
   Archive,
+  ArrowLeft,
+  ArrowUpDown,
+  Cake,
+  ChevronDown,
+  Columns3,
+  Ellipsis,
+  FileUp,
+  Settings as Gear,
+  Heart,
+  Keyboard,
+  List,
   Lock,
   Plus,
-  List,
-  Columns3,
-  Star,
-  Cake,
-  Tag,
-  Heart,
+  Search,
   SlidersHorizontal,
-  ChevronDown,
-  Users,
-  Keyboard,
-  ArrowLeft,
-  X,
-  FileUp,
+  Sparkles,
+  Star,
+  Tag,
   UserRound,
+  Users,
   Waypoints,
+  X,
 } from "lucide-react";
-import { request, path, Icon, Dialog, Close } from "./shared";
-import { Directory, Detail } from "./Directory";
+import { Detail, Directory } from "./Directory";
 import { Editor } from "./Editor";
-import { Settings, Transfer, Filters, Review, labels } from "./Tools";
+import { Close, Dialog, Icon, path, request } from "./shared";
+import { Filters, labels, Review, Settings, Transfer } from "./Tools";
 import "./style.css";
 
 function Unlock({ ready }) {
@@ -58,13 +58,7 @@ function Unlock({ ready }) {
         <p>Enter the Local Code Shown in Your Terminal.</p>
         <label>
           Unlock Code
-          <input
-            type="password"
-            required
-            name="code"
-            autoComplete="off"
-            autoFocus
-          />
+          <input type="password" required name="code" autoComplete="off" autoFocus />
         </label>
         {message && <p role="alert">{message}</p>}
         <button className="primary" disabled={busy}>
@@ -134,11 +128,7 @@ function App({ prefs, set, lock }) {
     else setFilters({ ...filters, [key]: "true" });
   }
   function toggleSelection(id) {
-    select(
-      selection.includes(id)
-        ? selection.filter((item) => item !== id)
-        : [...selection, id],
-    );
+    select(selection.includes(id) ? selection.filter((item) => item !== id) : [...selection, id]);
   }
   useEffect(() => {
     const controller = new AbortController();
@@ -149,13 +139,12 @@ function App({ prefs, set, lock }) {
       async () => {
         try {
           const params = new URLSearchParams({ ...filters, archived });
-          if (query || filters.q)
-            params.set("q", [filters.q, query].filter(Boolean).join(" "));
+          if (query || filters.q) params.set("q", [filters.q, query].filter(Boolean).join(" "));
           const { records } = await request(
             "/api/contacts?" + params,
             "GET",
             undefined,
-            controller.signal,
+            controller.signal
           );
           if (!controller.signal.aborted) {
             setResults(records);
@@ -167,7 +156,7 @@ function App({ prefs, set, lock }) {
           if (!controller.signal.aborted) setLoading(false);
         }
       },
-      query ? 250 : 0,
+      query ? 250 : 0
     );
     return () => {
       clearTimeout(timer);
@@ -272,12 +261,7 @@ function App({ prefs, set, lock }) {
     }
   }
   async function bulk() {
-    if (
-      !confirm(
-        (archived ? "Restore " : "Archive ") + selection.length + " Contacts?",
-      )
-    )
-      return;
+    if (!confirm((archived ? "Restore " : "Archive ") + selection.length + " Contacts?")) return;
     setBusy(true);
     let count = 0;
     try {
@@ -357,18 +341,10 @@ function App({ prefs, set, lock }) {
               {[
                 ["Settings", Gear, () => show("settings")],
                 ["Import and Export", FileUp, () => show("transfer")],
-                [
-                  archived ? "Contacts" : "Archived",
-                  Archive,
-                  () => archive(!archived),
-                ],
+                [archived ? "Contacts" : "Archived", Archive, () => archive(!archived)],
                 ["Review", Sparkles, review],
                 ["Help and Shortcuts", Keyboard, () => show("help")],
-                [
-                  "Lock Rolodex",
-                  Lock,
-                  () => lock().catch((reason) => notify(reason.message)),
-                ],
+                ["Lock Rolodex", Lock, () => lock().catch((reason) => notify(reason.message))],
               ].map(([name, Symbol, action]) => (
                 <button key={name} onClick={action}>
                   <Symbol />
@@ -391,11 +367,7 @@ function App({ prefs, set, lock }) {
         )}
         <div className="toolbar">
           {!archived && (
-            <button
-              className="primary new"
-              aria-label="New Contact"
-              onClick={newContact}
-            >
+            <button className="primary new" aria-label="New Contact" onClick={newContact}>
               <Plus />
               <span>New Contact</span>
             </button>
@@ -419,20 +391,14 @@ function App({ prefs, set, lock }) {
               </button>
             ))}
           </div>
-          <button
-            className="more"
-            aria-label="More Filters"
-            onClick={() => find("")}
-          >
+          <button className="more" aria-label="More Filters" onClick={() => find("")}>
             <SlidersHorizontal />
             <span>More Filters</span>
           </button>
           <span className="grow" />
           <button
             className="desktop"
-            onClick={() =>
-              set("sort", prefs.sort === "A to Z" ? "Z to A" : "A to Z")
-            }
+            onClick={() => set("sort", prefs.sort === "A to Z" ? "Z to A" : "A to Z")}
           >
             <ArrowUpDown />
             {prefs.sort}
@@ -468,8 +434,7 @@ function App({ prefs, set, lock }) {
           <div className="banner row">
             <Sparkles />
             <button onClick={review}>
-              {pairs.length} Possible Duplicate{pairs.length !== 1 ? "s" : ""}{" "}
-              to Review
+              {pairs.length} Possible Duplicate{pairs.length !== 1 ? "s" : ""} to Review
             </button>
             <span className="grow" />
             <button className="desktop" onClick={review}>
@@ -526,11 +491,7 @@ function App({ prefs, set, lock }) {
             {query || Object.keys(filters).length ? (
               <button onClick={clear}>Clear Filters</button>
             ) : (
-              !archived && (
-                <button onClick={() => show("transfer")}>
-                  Import Contacts
-                </button>
-              )
+              !archived && <button onClick={() => show("transfer")}>Import Contacts</button>
             )}
           </div>
         )}
@@ -574,15 +535,9 @@ function App({ prefs, set, lock }) {
         />
       )}
       {mode === "filters" && (
-        <Filters
-          {...{ filters, field, close }}
-          people={all}
-          change={setFilters}
-        />
+        <Filters {...{ filters, field, close }} people={all} change={setFilters} />
       )}
-      {mode === "settings" && (
-        <Settings {...{ prefs, set, close }} people={all} />
-      )}
+      {mode === "settings" && <Settings {...{ prefs, set, close }} people={all} />}
       {mode === "transfer" && <Transfer {...{ close, refresh }} />}
       {mode === "review" &&
         (reviewError ? (
@@ -612,8 +567,8 @@ function App({ prefs, set, lock }) {
       {mode === "ai" && (
         <Dialog title="Ask AI" close={close}>
           <p>
-            No Assistant Is Connected to This Browser. Use Your Connected MCP
-            Client or Choose Filters Here.
+            No Assistant Is Connected to This Browser. Use Your Connected MCP Client or Choose
+            Filters Here.
           </p>
           <button className="primary" onClick={() => find("")}>
             Choose Filters
@@ -649,11 +604,7 @@ function Root() {
     const system = matchMedia("(prefers-color-scheme: dark)");
     const apply = () =>
       (document.documentElement.dataset.theme =
-        prefs.theme === "System"
-          ? system.matches
-            ? "Dark"
-            : "Light"
-          : prefs.theme);
+        prefs.theme === "System" ? (system.matches ? "Dark" : "Light") : prefs.theme);
     apply();
     system.addEventListener("change", apply);
     return () => system.removeEventListener("change", apply);
@@ -685,11 +636,7 @@ function Root() {
     setReady(false);
   }
   if (ready === null) return null;
-  return ready ? (
-    <App {...{ prefs, set, lock }} />
-  ) : (
-    <Unlock ready={setReady} />
-  );
+  return ready ? <App {...{ prefs, set, lock }} /> : <Unlock ready={setReady} />;
 }
 const defaults = {
   theme: "System",
