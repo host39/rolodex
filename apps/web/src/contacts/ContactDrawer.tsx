@@ -1,11 +1,12 @@
+import { files } from "@web/api";
 import { CloseButton, Failure, IconButton, Popover, Tabs, Toggle } from "@web/components/Controls";
 import { Dialog } from "@web/components/Dialog";
+import { useStep } from "@web/components/Form";
 import { Avatar, ContactActions, Labels, StarButton } from "@web/components/Person";
 import { RelationshipGraph } from "@web/contacts/RelationshipGraph";
 import { entryKey, firstName, job, longDate, possessive } from "@web/format";
-import { ask, onPhone } from "@web/phone";
-import type { Changes, Contact, Link, Media } from "@web/types";
-import { message } from "@web/vault";
+import { saveFile } from "@web/media";
+import type { Changes, Contact, Link } from "@web/types";
 import {
   Archive,
   Briefcase,
@@ -27,7 +28,7 @@ import {
   UsersRound,
   X,
 } from "lucide-react";
-import { type MouseEvent, type ReactNode, useState } from "react";
+import type { ReactNode } from "react";
 
 export const CONTACT_TABS = ["Overview", "Relationships", "Notes and Files"] as const;
 export type ContactTab = (typeof CONTACT_TABS)[number];
@@ -200,40 +201,35 @@ function Relationships({
   );
 }
 
+const size = (bytes: number) =>
+  bytes < 1024 * 1024 ? `${Math.ceil(bytes / 1024)} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+
 function NotesAndFiles({ contact }: { contact: Contact }) {
   const { notes, photos = [], attachments = [] } = contact.data;
-  const files = [...photos, ...attachments];
-  const [error, setError] = useState("");
-  /** The phone's page cannot download, so the app around it saves the file. */
-  async function save(event: MouseEvent, { name, mime, data }: Media) {
-    if (!onPhone) return;
-    event.preventDefault();
-    setError("");
-    try {
-      await ask("save", { name, mime, data });
-    } catch (reason) {
-      setError(message(reason));
-    }
-  }
+  const stored = [...photos, ...attachments];
+  const { busy, error, run } = useStep();
   return (
     <>
       <h4>Notes</h4>
       <p className="notes">{notes ?? "No Notes Yet"}</p>
       <h4>Files</h4>
-      {!files.length && <p>No Files Yet</p>}
+      {!stored.length && <p>No Files Yet</p>}
       <Failure text={error} />
-      {files.map((file, index) => (
-        <a
-          // biome-ignore lint/suspicious/noArrayIndexKey: two files can share a name
-          key={`${file.name}-${index}`}
+      {stored.map((file) => (
+        <button
+          type="button"
+          key={file.id}
           className="menu-item"
-          href={`data:application/octet-stream;base64,${file.data}`}
-          download={file.name}
-          onClick={(event) => save(event, file)}
+          aria-label={`Download ${file.name}`}
+          disabled={busy}
+          onClick={() =>
+            run(async () => saveFile(file.name, (await files.read(file.id)) as BlobPart))
+          }
         >
           <Paperclip />
-          {file.name}
-        </a>
+          <span className="grow">{file.name}</span>
+          <small>{size(file.size)}</small>
+        </button>
       ))}
     </>
   );
@@ -273,8 +269,8 @@ export function ContactDrawer({
   unlink: (link: Link) => void;
 }) {
   const { data } = contact;
-  const files = (data.photos?.length ?? 0) + (data.attachments?.length ?? 0);
-  const notes = files + Number(Boolean(data.notes));
+  const stored = (data.photos?.length ?? 0) + (data.attachments?.length ?? 0);
+  const notes = stored + Number(Boolean(data.notes));
   return (
     <Dialog kind="drawer" title={data.name} close={close}>
       <header>

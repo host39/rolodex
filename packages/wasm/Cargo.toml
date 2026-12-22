@@ -1,0 +1,32 @@
+[package]
+name = "rolodex-wasm"
+description = "The device side of Rolodex as WebAssembly, for the web app."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+jiff = { workspace = true }
+js-sys = { workspace = true }
+rolodex-client = { workspace = true }
+rolodex-contracts = { workspace = true }
+rolodex-domain = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+uuid = { workspace = true }
+wasm-bindgen = { workspace = true }
+wasm-bindgen-futures = { workspace = true }
+
+# In a browser, randomness comes from `crypto.getRandomValues`.
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+getrandom = { workspace = true, features = ["wasm_js"] }
+# The version that password sign-in uses.
+getrandom-legacy = { workspace = true, features = ["js"] }
+
+[lints]
+workspace = true

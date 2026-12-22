@@ -10,7 +10,7 @@ use axum::http::Request as HttpRequest;
 use http_body_util::BodyExt;
 use jiff::civil::{Date, date};
 use rolodex_client::{
-    Access, Answer, Client, ClientError, Device, DeviceError, Meta, Method, Request, Secret,
+    Access, Answer, Client, ClientError, Device, DeviceError, Meta, Request, Secret,
     create_recovery_key,
 };
 use rolodex_contracts::{KEY_HEADER, RecordState};
@@ -27,13 +27,16 @@ const TODAY: Date = date(2025, 12, 22);
 const NEW_PASSWORD: &str = "another long password";
 const PASSPHRASE: &str = "seven quiet lanterns";
 
+/// The id of its key, and the encrypted content.
+type KeptFile = (String, Vec<u8>);
+
 /// The network and the storage of one device. Clones are the same device.
 #[derive(Clone)]
 struct Machine {
     app: Router,
     meta: Rc<RefCell<Option<Meta>>>,
     records: Rc<RefCell<BTreeMap<Uuid, RecordState>>>,
-    files: Rc<RefCell<BTreeMap<Uuid, (String, Vec<u8>)>>>,
+    files: Rc<RefCell<BTreeMap<Uuid, KeptFile>>>,
     /// Everything that was sent, received or kept.
     seen: Rc<RefCell<Vec<u8>>>,
     /// Requests until the connection breaks, and whether that one still reaches the server.
@@ -451,16 +454,11 @@ async fn a_new_password_unlocks_again(db: DbPool) {
     assert_eq!(other.unlock_with_session().await, Ok(Access::Unlocked));
 
     // An administrator hands out a link to set a password, because the old one was forgotten.
-    let admin = json!({});
-    let me: Value =
-        serde_json::from_slice(&call(&app, &client, "/api/auth/me", None).await).expect("json");
-    let id = me["data"]["id"].as_str().expect("an id");
-    let path = format!("/api/admin/users/{id}/enroll");
-    let handed: Value =
-        serde_json::from_slice(&call(&app, &client, &path, Some(admin)).await).expect("json");
-    let enrollment = handed["data"]["enrollment"].as_str().expect("a link");
+    let people = client.list_people().await.expect("an administrator");
+    assert!(people[0].username == "ada" && !people[0].pending);
+    let enrollment = client.reset_password(people[0].id).await.expect("a link");
     let third = Machine::new(&app).client();
-    third.enroll(enrollment, PASSWORD).await.expect("set");
+    third.enroll(&enrollment, PASSWORD).await.expect("set");
     third.sign_in("ada", PASSWORD).await.expect("signed in");
     assert_eq!(third.unlock_with_session().await, Ok(Access::Locked));
     third
@@ -475,26 +473,36 @@ async fn a_new_password_unlocks_again(db: DbPool) {
     assert_eq!(fourth.unlock_with_session().await, Ok(Access::Unlocked));
 }
 
-/// A request that the apps do not make.
-async fn call(app: &Router, client: &Client<Machine>, path: &str, body: Option<Value>) -> Vec<u8> {
-    let session = client
-        .sign_in("ada", NEW_PASSWORD)
+#[sqlx::test(migrations = false)]
+#[ignore = "requires Postgres; see the local checks in CLAUDE.md"]
+async fn an_invited_person_has_contacts_of_their_own(db: DbPool) {
+    migrate::prepare(&db, true).await.expect("migrated");
+    let app = app_on(db.clone()).await;
+    let (_, client, _) = start(&app).await;
+    add(&client, "Grace").await;
+    let enrollment = client.invite("grace").await.expect("invited");
+    let other = Machine::new(&app).client();
+    other.enroll(&enrollment, NEW_PASSWORD).await.expect("set");
+    let session = other.sign_in("grace", NEW_PASSWORD).await;
+    let session = session.expect("signed in");
+    assert!(!session.is_administrator);
+    assert_eq!(other.check().await, Ok(Access::New));
+    let key = create_recovery_key();
+    other.create_key(&key, false, None).await.expect("a key");
+    other.sync().await.expect("synced");
+    assert_eq!(names(&other), [""; 0]);
+    add(&other, "Linus").await;
+    let refused = other.list_people().await.expect_err("refused");
+    assert_eq!(refused.code(), "FORBIDDEN");
+
+    let devices = other.list_devices().await.expect("listed");
+    assert!(devices.len() == 1 && devices[0].current);
+    client
+        .delete_person(session.user_id)
         .await
-        .expect("signed in");
-    let machine = Machine::new(app);
-    let answer = machine
-        .send(Request {
-            method: body.as_ref().map_or(Method::Get, |_| Method::Post),
-            path: path.to_owned(),
-            token: Some(session.token),
-            kid: None,
-            body: body.map(|body| body.to_string().into()).unwrap_or_default(),
-        })
-        .await
-        .expect("answered");
-    let text = String::from_utf8_lossy(&answer.body);
-    assert!(answer.status < 300, "{path}: {text}");
-    answer.body
+        .expect("deleted");
+    assert_eq!(count(&db, "records").await, 1, "only those of ada");
+    assert_eq!(other.sync().await, Err(ClientError::SignedOut));
 }
 
 /// Breaks the connection at every request of a replacement of the key, before or after it reached

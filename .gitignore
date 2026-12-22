@@ -5,6 +5,7 @@ node_modules
 target
 dist
 out
+apps/web/wasm
 
 # env files
 .env
@@ -36,8 +37,3 @@ Thumbs.db
 
 # Python (hook scripts)
 __pycache__/
-
-# Trusted client
-.venv/
-*.egg-info/
-.pytest_cache/

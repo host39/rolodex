@@ -10,7 +10,7 @@ import { ArrowLeftRight, Briefcase, type LucideIcon, Mail, Phone } from "lucide-
 import { useCallback, useState } from "react";
 
 const TABS = ["Suggestions", "Duplicates"] as const;
-const MAX_PROPOSAL = 16 * 1024;
+const MAX_PROPOSAL = 8 * 1024;
 
 export const pairKey = ({ left, right }: Duplicate) => [left, right].sort().join(" ");
 

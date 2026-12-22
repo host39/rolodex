@@ -63,6 +63,7 @@ impl State {
                 .and_then(|body| open(&self.keys, record.id, body));
             let after = contact.as_ref().map(Contact::file_ids).unwrap_or_default();
             gone.extend(before.into_iter().filter(|id| !after.contains(id)));
+            self.changes += 1;
             self.unreadable.remove(&record.id);
             match contact {
                 Some(contact) => {
@@ -105,7 +106,9 @@ impl<D: Device> Client<D> {
     }
 
     /// Reads what other devices changed. Goes on with a replacement of the key that stopped.
-    pub async fn sync(&self) -> Outcome<()> {
+    /// Returns whether contacts changed here.
+    pub async fn sync(&self) -> Outcome<bool> {
+        let before = self.state.borrow().changes;
         if self.check().await? != Access::Unlocked {
             return Err(ClientError::Locked);
         }
@@ -113,7 +116,7 @@ impl<D: Device> Client<D> {
             self.renew().await?;
             self.pull().await?;
         }
-        Ok(())
+        Ok(self.state.borrow().changes != before)
     }
 
     /// Returns whether something needs the current key.

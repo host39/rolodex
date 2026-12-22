@@ -1,4 +1,4 @@
-import { contacts } from "@web/api";
+import { account, contacts } from "@web/api";
 import { CloseButton, IconButton, Popover } from "@web/components/Controls";
 import { Dialog } from "@web/components/Dialog";
 import { ContactDrawer, type ContactTab } from "@web/contacts/ContactDrawer";
@@ -25,7 +25,7 @@ import { useBack } from "@web/phone";
 import { type Preferences, type SetPreference, VIEWS, type View } from "@web/preferences";
 import { useShortcuts } from "@web/shortcuts";
 import type { Changes, Contact, Duplicate, Filters, Link, StoredLink } from "@web/types";
-import { message, useVault } from "@web/vault";
+import { message, useRead, useVault } from "@web/vault";
 import {
   Archive,
   ArrowDownAZ,
@@ -35,6 +35,7 @@ import {
   Ellipsis,
   List,
   Lock,
+  LogOut,
   type LucideIcon,
   Plus,
   Settings as SettingsIcon,
@@ -69,14 +70,17 @@ export function Workspace({
   preferences,
   set,
   lock,
+  signOut,
 }: {
   preferences: Preferences;
   set: SetPreference;
   lock: () => Promise<void>;
+  signOut: () => Promise<void>;
 }) {
   const phone = usePhone();
   const [filters, setFilters] = useState<Filters>({});
   const vault = useVault(filters);
+  const { result: me } = useRead(account.whoAmI);
   const [page, setPage] = useState<Page>("contacts");
   const [popup, setPopup] = useState<Popup>("");
   const [question, ask] = useState<Question>();
@@ -323,6 +327,7 @@ export function Workspace({
     ["Archived", Archive, () => go("archived")],
     ["Help and Shortcuts", CircleHelp, () => setPopup("shortcuts")],
     ["Lock Rolodex", Lock, () => attempt(lock)],
+    ["Sign Out", LogOut, () => attempt(signOut)],
   ];
   const directory = page === "contacts" || (page === "review" && !phone);
   const DirectionIcon = preferences.descending ? ArrowUpAZ : ArrowDownAZ;
@@ -380,7 +385,7 @@ export function Workspace({
         <span className="avatar owner">
           <UserRound />
         </span>
-        <strong className="desktop-only">You</strong>
+        <strong className="desktop-only">{me?.username}</strong>
         <Popover
           className="menu"
           button={(props) => (
@@ -417,7 +422,8 @@ export function Workspace({
 
       {page === "settings" && (
         <Settings
-          {...{ vault, preferences, set, ask }}
+          {...{ vault, preferences, set, ask, signOut }}
+          isAdministrator={me?.isAdministrator ?? false}
           back={() => go("contacts")}
           showSynced={() => applyFilters({ phone_sync: ["true"] })}
         />

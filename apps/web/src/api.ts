@@ -1,93 +1,227 @@
+import { browser } from "@web/device";
+import { today } from "@web/format";
+import { createCredential, readCredential } from "@web/securityKeys";
 import type {
+  Access,
   Changes,
   Contact,
-  ContactData,
   Filters,
   ImportPreview,
   MergePlan,
   Overview,
+  Person,
   ProposalPreview,
+  Selection,
+  SignedInDevice,
+  StoredFile,
+  Way,
+  WayKind,
+  Welcome,
 } from "@web/types";
+import load, { createRecoveryKey, Rolodex, SecurityKey } from "#wasm/rolodex.js";
 
-/** Fired when the local service no longer accepts the session. */
+/** Fired when the contacts have to be unlocked again. */
 export const LOCKED = "rolodex:locked";
+/** Fired when the server no longer accepts the session. */
+export const SIGNED_OUT = "rolodex:signed-out";
+/** Fired when another device changed contacts. */
+export const CHANGED = "rolodex:changed";
 export const COMING_UP_DAYS = 90;
 
-async function request<Result>(
-  url: string,
-  method = "GET",
-  payload?: unknown,
-  signal?: AbortSignal
-): Promise<Result> {
-  const response = await fetch(url, {
-    method,
-    signal,
-    cache: "no-store",
-    redirect: "error",
-    headers: { "Content-Type": "application/json" },
-    body: payload === undefined ? undefined : JSON.stringify(payload),
-  });
-  const result = await response.json().catch(() => null);
-  if (!response.ok || result === null) {
-    if (response.status === 401 && url !== "/api/session") window.dispatchEvent(new Event(LOCKED));
-    throw Error(result?.error || "Cannot Reach the Local Rolodex Service");
+const SESSION = "rolodex.session";
+
+const started = load().then(() => {
+  const client = new Rolodex(browser);
+  const session = sessionStorage.getItem(SESSION);
+  if (session) client.resume(session);
+  return client;
+});
+
+/** The code of a failure. The texts are for people. */
+export const codeOf = (reason: unknown) => (reason instanceof Error ? reason.name : "");
+
+async function run<Result>(step: (client: Rolodex) => Result | Promise<Result>): Promise<Result> {
+  const client = await started;
+  try {
+    return await step(client);
+  } catch (reason) {
+    const code = codeOf(reason);
+    if (code === "LOCKED") window.dispatchEvent(new Event(LOCKED));
+    if (code === "SIGNED_OUT") window.dispatchEvent(new Event(SIGNED_OUT));
+    throw reason;
+  } finally {
+    // A reload keeps this tab signed in. The key is never stored.
+    const session = client.session();
+    if (session) sessionStorage.setItem(SESSION, session);
   }
-  return result;
 }
 
-const contactPath = (id: string) => `/api/contacts/${encodeURIComponent(id)}`;
+async function read<Result>(step: (client: Rolodex) => string | Promise<string>): Promise<Result> {
+  return JSON.parse(await run(step));
+}
 
-export const photoUrl = (contact: Contact) =>
-  `${contactPath(contact.id)}/photo?v=${contact.revision}`;
+const site = () => window.location.hostname;
 
-export const session = {
-  read: () => request<{ unlocked: boolean }>("/api/session"),
-  unlock: (code: string) => request<{ unlocked: boolean }>("/api/session", "POST", { code }),
-  lock: () => request("/api/session", "DELETE"),
+export const account = {
+  greet: () => read<Welcome>((client) => client.greet()),
+  signIn: (username: string, password: string) =>
+    run((client) => client.signIn(username, password)),
+  signUp: (username: string, password: string, setupToken?: string) =>
+    run((client) => client.signUp(username, password, setupToken)),
+  enroll: (enrollment: string, password: string) =>
+    run((client) => client.enroll(enrollment, password)),
+  changePassword: (current: string, next: string) =>
+    run((client) => client.changePassword(current, next)),
+  isSignedIn: () => run((client) => Boolean(client.session())),
+  /** Forgets the session without the server, which ended it already. */
+  forgetSession: () => sessionStorage.removeItem(SESSION),
+  whoAmI: () =>
+    read<{ username: string; isAdministrator: boolean }>((client) => client.session() ?? "{}"),
+  async signOut() {
+    photos.clear();
+    await run((client) => client.signOut());
+    sessionStorage.removeItem(SESSION);
+  },
+  devices: () => read<SignedInDevice[]>((client) => client.devices()),
+  endDevice: (id: string) => run((client) => client.endDevice(id)),
 };
 
-export const contacts = {
-  overview: (signal?: AbortSignal) => request<Overview>("/api/overview", "GET", undefined, signal),
-  async search(filters: Filters, signal?: AbortSignal, archived = false) {
-    const query = new URLSearchParams({ archived: String(archived) });
-    for (const [key, values] of Object.entries(filters))
-      if (key === "q") query.set("q", values.join(" "));
-      else for (const value of values) query.append(key, value);
-    if (filters.upcoming) query.set("days", String(COMING_UP_DAYS));
-    const url = `/api/contacts?${query}`;
-    return (await request<{ records: Contact[] }>(url, "GET", undefined, signal)).records;
+export const people = {
+  list: () => read<Person[]>((client) => client.people()),
+  invite: (username: string) => run((client) => client.invite(username)),
+  resetPassword: (id: string) => run((client) => client.resetPassword(id)),
+  approve: (id: string) => run((client) => client.approvePerson(id)),
+  remove: (id: string) => run((client) => client.deletePerson(id)),
+};
+
+export const keys = {
+  open: () => read<Access>((client) => client.open()),
+  createRecoveryKey: () => run(createRecoveryKey),
+  create: (recoveryKey: string, withPassword: boolean, password?: string) =>
+    run((client) => client.createKey(recoveryKey, withPassword, password)),
+  unlock: (kind: WayKind, secret: string) =>
+    run((client) => client.unlock(JSON.stringify({ kind, secret }))),
+  unlockWithSecurityKey: () =>
+    run(async (client) => {
+      const secret = await readCredential(client.askSecurityKey(site()));
+      await client.unlock(JSON.stringify({ kind: "security_key", secret }));
+    }),
+  lock() {
+    photos.clear();
+    return run((client) => client.lock());
   },
-  read: (id: string) => request<Contact>(contactPath(id)),
-  create: (data: Changes) => request<Contact>("/api/contacts", "POST", { data }),
+  ways: () => read<Way[]>((client) => client.ways()),
+  addPassphrase: (passphrase: string) => run((client) => client.addPassphrase(passphrase)),
+  addRecoveryKey: (recoveryKey: string) => run((client) => client.addRecoveryKey(recoveryKey)),
+  addPassword: (password: string) => run((client) => client.addPassword(password)),
+  addSecurityKey: (label: string) =>
+    run(async (client) => {
+      const key = new SecurityKey(site());
+      try {
+        const question = key.readCreated(
+          JSON.stringify(await createCredential(client.askToCreate(key)))
+        );
+        if (question) key.readAnswer(JSON.stringify(await readCredential(question)));
+        await client.addSecurityKey(key, label);
+      } finally {
+        key.free();
+      }
+    }),
+  removeWay: (id: string) => run((client) => client.removeWay(id)),
+  replace: (password: string, recoveryKey: string) =>
+    run((client) => client.replaceKey(password, recoveryKey)),
+  /** Reads what other devices changed. */
+  async sync() {
+    if (await run((client) => client.sync())) window.dispatchEvent(new Event(CHANGED));
+  },
+  countUnreadable: () => run((client) => client.countUnreadable()),
+};
+
+function toFilters({ q = [], birthdayMonth, ...filters }: Filters, archived: boolean) {
+  const flags = ["starred", "phone_sync", "hasPhoto", "upcoming"] as const;
+  return JSON.stringify({
+    ...filters,
+    ...Object.fromEntries(
+      flags.flatMap((flag) => (filters[flag] ? [[flag, filters[flag][0] === "true"]] : []))
+    ),
+    birthdayMonth: birthdayMonth && Number(birthdayMonth[0]),
+    q: q.join(" "),
+    archived,
+  });
+}
+
+export const contacts = {
+  overview: () => read<Overview>((client) => client.overview()),
+  search: (filters: Filters, archived = false) =>
+    read<Contact[]>((client) =>
+      client.search(toFilters(filters, archived), today(), COMING_UP_DAYS)
+    ),
+  read: (id: string) => read<Contact>((client) => client.read(id)),
+  create: (data: Changes) => read<Contact>((client) => client.create(JSON.stringify(data))),
   update: ({ id, revision }: Contact, changes: Changes) =>
-    request<Contact>(contactPath(id), "PATCH", { revision, changes }),
-  remove: ({ id, revision }: Contact) =>
-    request(contactPath(id), "DELETE", { revision, confirmed: true }),
+    read<Contact>((client) => client.update(id, revision, JSON.stringify(changes), today())),
+  remove: ({ id, revision }: Contact) => run((client) => client.remove(id, revision)),
 };
 
 export const duplicates = {
   plan: (primary: string, secondary: string) =>
-    request<MergePlan>("/api/duplicates/plan", "POST", { primary, secondary }),
+    read<MergePlan>((client) => client.reviewMerge(primary, secondary)),
   merge: (primary: string, secondary: string, plan: MergePlan) =>
-    request<Contact>("/api/duplicates/merge", "POST", {
-      primary,
-      secondary,
-      primaryRevision: plan.primaryRevision,
-      secondaryRevision: plan.secondaryRevision,
-      confirmed: true,
-    }),
+    read<Contact>((client) =>
+      client.merge(primary, plan.primaryRevision, secondary, plan.secondaryRevision, today())
+    ),
 };
 
 export const transfer = {
-  preview: (text: string) => request<ImportPreview>("/api/import/preview", "POST", { text }),
-  apply: (text: string, digest: string) =>
-    request<{ ids: string[] }>("/api/import/apply", "POST", { text, digest, confirmed: true }),
-  exportAll: (selection: { ids?: string[]; archived?: true }) =>
-    request<{ contacts: ContactData[] }>("/api/export", "POST", { ...selection, confirmed: true }),
+  preview: (text: string) => read<ImportPreview>((client) => client.previewImport(text)),
+  /** Imports what was previewed last. */
+  apply: () => run((client) => client.applyImport()),
+  /** The text of a file that everyone can read. */
+  export: (selection: Selection) =>
+    run((client) => client.exportContacts(JSON.stringify(selection))),
 };
 
 export const proposals = {
-  preview: (text: string) => request<ProposalPreview>("/api/proposals/preview", "POST", { text }),
-  apply: (text: string) =>
-    request<Contact>("/api/proposals/apply", "POST", { text, confirmed: true }),
+  preview: (text: string) =>
+    read<ProposalPreview>((client) => client.reviewProposal(text, today())),
+  apply: (text: string) => read<Contact>((client) => client.applyProposal(text, today())),
+};
+
+const bytesOf = async (file: File) => new Uint8Array(await file.arrayBuffer());
+
+export const files = {
+  savePhoto: async (file: File): Promise<StoredFile> => {
+    const content = await bytesOf(file);
+    return read((client) => client.savePhoto(file.name, file.type, content));
+  },
+  saveAttachment: async (file: File): Promise<StoredFile> => {
+    const content = await bytesOf(file);
+    const mime = file.type || "application/octet-stream";
+    return read((client) => client.saveAttachment(file.name, mime, content));
+  },
+  read: (id: string) => run((client) => client.readFile(id)),
+};
+
+const links = new Map<string, Promise<string>>();
+
+/** Opened photos of this page. They go when it locks. */
+export const photos = {
+  link(id: string) {
+    let link = links.get(id);
+    if (!link) {
+      link = files.read(id).then((content) => {
+        const url = URL.createObjectURL(new Blob([content as BlobPart]));
+        // Locked meanwhile.
+        if (links.get(id) !== link) URL.revokeObjectURL(url);
+        return url;
+      });
+      link.catch(() => links.delete(id));
+      links.set(id, link);
+    }
+    return link;
+  },
+  clear() {
+    for (const link of links.values()) link.then(URL.revokeObjectURL).catch(() => {});
+    links.clear();
+  },
 };

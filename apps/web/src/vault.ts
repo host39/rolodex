@@ -1,4 +1,4 @@
-import { contacts } from "@web/api";
+import { CHANGED, contacts } from "@web/api";
 import type { Changes, Contact, Filters, Link, Overview } from "@web/types";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
@@ -42,13 +42,13 @@ export function useRead<Result>(
   return state;
 }
 
-/** How many contacts a set of filters finds, `undefined` until the service answers. */
+/** How many contacts a set of filters finds, `undefined` until they are counted. */
 export function useCount(filters: Filters) {
   const query = JSON.stringify(filters);
   const read = useCallback(
-    async (signal: AbortSignal) => ({
+    async () => ({
       query,
-      count: (await contacts.search(JSON.parse(query), signal)).length,
+      count: (await contacts.search(JSON.parse(query))).length,
     }),
     [query]
   );
@@ -78,11 +78,15 @@ export function useVault(filters: Filters): Vault {
   const [version, setVersion] = useState(0);
   const [saved, setSaved] = useState<Map<string, Contact>>(new Map());
   const refresh = useCallback(() => setVersion((value) => value + 1), []);
+  useEffect(() => {
+    window.addEventListener(CHANGED, refresh);
+    return () => window.removeEventListener(CHANGED, refresh);
+  }, [refresh]);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: a new version asks for a new read
   const readOverview = useCallback(
     async (signal: AbortSignal) => {
-      const overview = await contacts.overview(signal);
+      const overview = await contacts.overview();
       if (!signal.aborted) setSaved(new Map());
       return overview;
     },
@@ -94,10 +98,10 @@ export function useVault(filters: Filters): Vault {
   const filtered = query !== "{}";
   // biome-ignore lint/correctness/useExhaustiveDependencies: a new version asks for a new read
   const readMatches = useCallback(
-    async (signal: AbortSignal) =>
+    async () =>
       query === "{}"
         ? { query, records: [] }
-        : { query, records: await contacts.search(JSON.parse(query), signal) },
+        : { query, records: await contacts.search(JSON.parse(query)) },
     [query, version]
   );
   const matches = useRead(readMatches);
@@ -124,9 +128,7 @@ export function useVault(filters: Filters): Vault {
     : records;
 
   function keep(contact: Contact) {
-    const { photos, ...data } = contact.data;
-    const summary = { ...contact, data, hasPhoto: Boolean(photos?.length) };
-    setSaved((entries) => new Map(entries).set(contact.id, summary));
+    setSaved((entries) => new Map(entries).set(contact.id, contact));
   }
 
   return {

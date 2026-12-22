@@ -635,3 +635,6 @@ td {
   height: 36px;
   color: var(--muted);
 }
+.photo {
+  display: contents;
+}

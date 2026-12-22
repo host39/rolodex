@@ -415,7 +415,7 @@ impl<D: Device> Client<D> {
         }
         let header = self.read_vault().await?.ok_or(ClientError::NotUnderstood)?;
         self.hold(keys, header).await?;
-        self.sync().await
+        self.sync().await.map(drop)
     }
 
     /// What the browser asks the security keys of the account for. `site` is the domain of the
@@ -426,16 +426,6 @@ impl<D: Device> Client<D> {
         let targets = Target::slots(site, &header.slots)?;
         let options = prf::request_options(&mut OsRandom, site, &targets)?;
         serde_json::to_string(&options).map_err(|_| ClientError::NotUnderstood)
-    }
-
-    /// Starts to add a security key.
-    pub fn start_security_key(&self, site: &str) -> NewKey {
-        NewKey {
-            site: site.to_owned(),
-            salt: new_prf_salt(&mut OsRandom).to_vec(),
-            credential_id: Vec::new(),
-            output: None,
-        }
     }
 
     /// What the browser creates a credential with, on a key that is no way to unlock yet.
@@ -502,6 +492,16 @@ pub struct NewKey {
 }
 
 impl NewKey {
+    /// `site` is the domain of the page.
+    pub fn new(site: &str) -> Self {
+        Self {
+            site: site.to_owned(),
+            salt: new_prf_salt(&mut OsRandom).to_vec(),
+            credential_id: Vec::new(),
+            output: None,
+        }
+    }
+
     /// Reads the created credential. Many keys tell their secret only when they are asked again,
     /// with the options that this returns.
     pub fn read_created(&mut self, credential: &str) -> Outcome<Option<String>> {

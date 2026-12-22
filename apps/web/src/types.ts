@@ -1,8 +1,46 @@
-export interface Media {
+/** A photo or an attached file. Its content is stored on its own. */
+export interface StoredFile {
+  id: string;
   name: string;
   mime: string;
-  data: string;
+  size: number;
+  /** The small copy of a photo. */
+  preview?: string;
 }
+
+export interface Welcome {
+  needsSetup: boolean;
+  registration: "off" | "pending" | "open";
+}
+
+/** What this device can do with the contacts. A `new` account has no key yet. */
+export type Access = "new" | "locked" | "unlocked";
+
+export type WayKind = "password" | "passphrase" | "security_key" | "recovery_key";
+
+/** A way to unlock the contacts. */
+export interface Way {
+  id: string;
+  kind: WayKind;
+  label: string;
+  stale: boolean;
+}
+
+export interface SignedInDevice {
+  id: string;
+  current: boolean;
+  lastUsedAt: string;
+  userAgent: string;
+}
+
+export interface Person {
+  id: string;
+  username: string;
+  role: string;
+  pending: boolean;
+}
+
+export type Selection = "all" | "archived" | { ids: string[] };
 
 /** `id` points at another record; `name` is a person without a record of their own. */
 export type StoredLink = { type: string; id: string } | { type: string; name: string };
@@ -25,8 +63,8 @@ export interface ContactData {
   dislikes?: string[];
   tags?: string[];
   relationships?: StoredLink[];
-  photos?: Media[];
-  attachments?: Media[];
+  photos?: StoredFile[];
+  attachments?: StoredFile[];
 }
 
 /** `null` removes an optional field. */
@@ -42,7 +80,8 @@ export interface Contact {
   id: string;
   revision: number;
   data: ContactData;
-  hasPhoto?: boolean;
+  /** The file with its picture. */
+  photo?: string;
   upcoming?: ComingUp[];
 }
 
@@ -97,7 +136,6 @@ export interface ImportPreview {
   format: string;
   count: number;
   names: string[];
-  digest: string;
   warnings: string[];
 }
 

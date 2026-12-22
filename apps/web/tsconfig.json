@@ -1,6 +1,6 @@
 {
   "compilerOptions": {
-    "paths": { "@web/*": ["./src/*"] },
+    "paths": { "@web/*": ["./src/*"], "@tests/*": ["./tests/*"] },
     "lib": ["DOM", "DOM.Iterable", "ES2023"],
     "jsx": "react-jsx",
     "target": "ES2022",
