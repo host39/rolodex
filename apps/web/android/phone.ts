@@ -81,8 +81,28 @@ export async function refusePin() {
     back();
 }
 
+/** Taps something outside of the page, by its text. */
+export async function tap(text: RegExp) {
+  const [x, y] = await find(String(text), (node) => text.test(node));
+  shell("input", "tap", x, y);
+}
+
+const query = (path: string, columns: string) =>
+  shell(
+    "content",
+    "query",
+    "--uri",
+    `content://com.android.contacts/${path}`,
+    "--projection",
+    columns
+  );
+
+/** The name that the phone shows for a call. */
+export const whoCalls = (number: string) => query(`phone_lookup/${number}`, "display_name");
+/** Everything among the phone's own contacts. */
+export const readPhonebook = () => query("data", "mimetype:data1:data2:data3");
+
 /** Saves what the app offers under the name that Android suggests. */
 export async function saveDownload() {
-  const [x, y] = await find("Save", (node) => /text="save"/i.test(node));
-  shell("input", "tap", x, y);
+  await tap(/text="save"/i);
 }

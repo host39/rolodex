@@ -11,6 +11,7 @@ Contacts, photos and files are encrypted on the device before they leave it, for
 | Memory of an unlocked device | The key and the open contacts |
 | Secret store of the system, only for an installed app | The key and the session. [Android](../apps/apk/README.md#what-stays-on-the-phone) asks for a fingerprint or the screen lock each time |
 | Storage of the device | Encrypted contacts and small copies of photos, their ids, revisions and sizes, and the user name |
+| The phone's own contacts | Name, numbers and one photo of the people with Phone Sync on, for [caller names](../apps/apk/README.md#caller-names) |
 | Server | Encrypted contacts and files, their ids, revisions, sizes and times, which files belong to which contact, and the account: user name, sessions, and the key locked by each way to unlock |
 
 The server cannot see a name, a number, a file name, a tag, a search or who is linked to whom. It can count contacts and guess from sizes and times. A server that is not honest can also hide contacts, or answer with an older copy to a device that has never seen the newer one. It cannot read or change them.

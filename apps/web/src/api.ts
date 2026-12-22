@@ -4,6 +4,7 @@ import { createCredential, readCredential } from "@web/securityKeys";
 import { inApp, secretStore } from "@web/shell";
 import type {
   Access,
+  CallerName,
   Changes,
   Contact,
   Filters,
@@ -184,6 +185,7 @@ function toFilters({ q = [], birthdayMonth, ...filters }: Filters, archived: boo
 }
 
 export const contacts = {
+  callerNames: () => read<Record<string, CallerName>>((client) => client.callerNames()),
   overview: () => read<Overview>((client) => client.overview()),
   search: (filters: Filters, archived = false) =>
     read<Contact[]>((client) =>

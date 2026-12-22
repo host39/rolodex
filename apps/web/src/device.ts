@@ -55,6 +55,29 @@ function putRecord(records: IDBObjectStore, user: string, record: StoredRecord) 
   };
 }
 
+/** A JPEG copy with nothing but the picture, or `undefined` for a photo that this browser cannot show. */
+export async function shrink(mime: string, photo: Uint8Array, longest: number) {
+  const picture = await createImageBitmap(new Blob([photo as BlobPart], { type: mime })).catch(
+    () => undefined
+  );
+  if (!picture) return undefined;
+  const scale = Math.min(1, longest / Math.max(picture.width, picture.height));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.round(picture.width * scale));
+  canvas.height = Math.max(1, Math.round(picture.height * scale));
+  const context = canvas.getContext("2d");
+  if (!context) return undefined;
+  // JPEG has no transparency.
+  context.fillStyle = "#fff";
+  context.fillRect(0, 0, canvas.width, canvas.height);
+  context.drawImage(picture, 0, 0, canvas.width, canvas.height);
+  picture.close();
+  const small = await new Promise<Blob | null>((resolve) =>
+    canvas.toBlob(resolve, "image/jpeg", 0.8)
+  );
+  return small ? new Uint8Array(await small.arrayBuffer()) : undefined;
+}
+
 export const browser: Host = {
   async send(method, path, token, kid, body) {
     if (inApp) return send(method, path, token, kid, body);
@@ -117,25 +140,5 @@ export const browser: Host = {
       return undefined;
     });
   },
-  async shrink(mime, photo) {
-    const picture = await createImageBitmap(new Blob([photo as BlobPart], { type: mime })).catch(
-      () => undefined
-    );
-    if (!picture) return undefined;
-    const scale = Math.min(1, PREVIEW / Math.max(picture.width, picture.height));
-    const canvas = document.createElement("canvas");
-    canvas.width = Math.max(1, Math.round(picture.width * scale));
-    canvas.height = Math.max(1, Math.round(picture.height * scale));
-    const context = canvas.getContext("2d");
-    if (!context) return undefined;
-    // JPEG has no transparency.
-    context.fillStyle = "#fff";
-    context.fillRect(0, 0, canvas.width, canvas.height);
-    context.drawImage(picture, 0, 0, canvas.width, canvas.height);
-    picture.close();
-    const small = await new Promise<Blob | null>((resolve) =>
-      canvas.toBlob(resolve, "image/jpeg", 0.8)
-    );
-    return small ? new Uint8Array(await small.arrayBuffer()) : undefined;
-  },
+  shrink: (mime, photo) => shrink(mime, photo, PREVIEW),
 };

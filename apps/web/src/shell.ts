@@ -8,10 +8,10 @@ const SERVER = "rolodex.server";
 /** `on` while the secret store opens the app, `off` when the person does not want that. */
 const KEEPING = "rolodex.keeping";
 
-const ask = <Answer = void>(command: string, details?: Record<string, unknown>) =>
+export const ask = <Answer = void>(command: string, details?: Record<string, unknown>) =>
   invoke<Answer>(`plugin:shell|${command}`, details);
 
-function toBase64(content: Uint8Array) {
+export function toBase64(content: Uint8Array) {
   let text = "";
   // More at once would not fit into the arguments of a call.
   for (let start = 0; start < content.length; start += 0x8000)

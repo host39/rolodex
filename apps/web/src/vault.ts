@@ -1,4 +1,5 @@
 import { CHANGED, contacts, keys } from "@web/api";
+import { phonebook } from "@web/phonebook";
 import type { Changes, Contact, Filters, Link, Overview, Unsent } from "@web/types";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
@@ -90,6 +91,7 @@ export function useVault(filters: Filters): Vault {
     async (signal: AbortSignal) => {
       const overview = { ...(await contacts.overview()), unsent: await keys.unsent() };
       if (!signal.aborted) setSaved(new Map());
+      phonebook.update();
       return overview;
     },
     [version]
