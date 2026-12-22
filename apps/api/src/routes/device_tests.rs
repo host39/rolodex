@@ -13,7 +13,7 @@ use rolodex_client::{
     Access, Answer, Client, ClientError, Device, DeviceError, Meta, Request, Secret,
     create_recovery_key,
 };
-use rolodex_contracts::{KEY_HEADER, RecordState};
+use rolodex_contracts::{KEY_HEADER, RecordState, RecordWrite};
 use rolodex_database::DbPool;
 use rolodex_database::operations::migrate;
 use rolodex_domain::{Changes, Filters, Selection};
@@ -36,6 +36,7 @@ struct Machine {
     app: Router,
     meta: Rc<RefCell<Option<Meta>>>,
     records: Rc<RefCell<BTreeMap<Uuid, RecordState>>>,
+    waiting: Rc<RefCell<BTreeMap<Uuid, RecordWrite>>>,
     files: Rc<RefCell<BTreeMap<Uuid, KeptFile>>>,
     /// Everything that was sent, received or kept.
     seen: Rc<RefCell<Vec<u8>>>,
@@ -49,6 +50,7 @@ impl Machine {
             app: app.clone(),
             meta: Rc::default(),
             records: Rc::default(),
+            waiting: Rc::default(),
             files: Rc::default(),
             seen: Rc::default(),
             breaks: Rc::default(),
@@ -148,6 +150,26 @@ impl Device for Machine {
         Ok(())
     }
 
+    async fn load_waiting(&self, _: Uuid) -> Result<Vec<RecordWrite>, DeviceError> {
+        Ok(self.waiting.borrow().values().cloned().collect())
+    }
+
+    async fn save_waiting(
+        &self,
+        _: Uuid,
+        writes: &[RecordWrite],
+        settled: &[Uuid],
+    ) -> Result<(), DeviceError> {
+        let mut waiting = self.waiting.borrow_mut();
+        for write in writes {
+            let json = serde_json::to_vec(write).expect("json");
+            self.seen.borrow_mut().extend(json);
+            waiting.insert(write.id, write.clone());
+        }
+        waiting.retain(|id, _| !settled.contains(id));
+        Ok(())
+    }
+
     async fn load_file(&self, _: Uuid, id: Uuid) -> Result<Option<(String, Vec<u8>)>, DeviceError> {
         Ok(self.files.borrow().get(&id).cloned())
     }
@@ -173,6 +195,7 @@ impl Device for Machine {
     async fn forget(&self, _: Uuid) -> Result<(), DeviceError> {
         self.meta.borrow_mut().take();
         self.records.borrow_mut().clear();
+        self.waiting.borrow_mut().clear();
         self.files.borrow_mut().clear();
         Ok(())
     }
@@ -392,11 +415,12 @@ async fn a_lost_answer_stores_a_contact_once(db: DbPool) {
     let app = app_on(db).await;
     let (machine, client, _) = start(&app).await;
     machine.breaks.set(Some((0, true)));
-    let lost = client.create_contact(fields(json!({ "name": "Grace" })));
-    assert_eq!(lost.await.expect_err("offline"), ClientError::Unreachable);
+    add(&client, "Grace").await;
+    assert_eq!(client.read_unsent().expect("unlocked").count, 1);
     machine.breaks.set(None);
     client.sync().await.expect("synced");
     assert_eq!(names(&client), ["Grace"]);
+    assert_eq!(client.read_unsent().expect("unlocked").count, 0);
     assert_eq!(
         client.read_overview().expect("unlocked").duplicates.len(),
         0
@@ -503,6 +527,182 @@ async fn an_invited_person_has_contacts_of_their_own(db: DbPool) {
         .expect("deleted");
     assert_eq!(count(&db, "records").await, 1, "only those of ada");
     assert_eq!(other.sync().await, Err(ClientError::SignedOut));
+}
+
+/// Another device of ada, unlocked.
+async fn join(app: &Router) -> (Machine, Client<Machine>) {
+    let machine = Machine::new(app);
+    let client = machine.client();
+    client.sign_in("ada", PASSWORD).await.expect("signed in");
+    client.unlock_with_session().await.expect("unlocked");
+    client.sync().await.expect("synced");
+    (machine, client)
+}
+
+const OFFLINE: Option<(usize, bool)> = Some((0, false));
+
+#[sqlx::test(migrations = false)]
+#[ignore = "requires Postgres; see the local checks in CLAUDE.md"]
+async fn changes_without_a_connection_are_sent_later(db: DbPool) {
+    migrate::prepare(&db, true).await.expect("migrated");
+    let app = app_on(db.clone()).await;
+    let (machine, phone, _) = start(&app).await;
+    let (_, laptop) = join(&app).await;
+    let (grace, revision) = add(&phone, "Grace").await;
+
+    machine.breaks.set(OFFLINE);
+    let large = vec![7; 300 * 1024];
+    let photo = phone.save_photo("a.png", "image/png", &large).await;
+    let photo = photo.expect("kept here");
+    let change = fields(json!({ "work": "Admiral", "photos": [photo] }));
+    let changed = phone.update_contact(grace, revision, change, TODAY).await;
+    assert!(changed.expect("kept here").is_waiting);
+    let unused = phone.save_attachment("b.txt", "text/plain", b"never saved");
+    unused.await.expect("kept here");
+    let (ada, _) = add(&phone, "Ada").await;
+    let again = fields(json!({ "archived": true }));
+    phone
+        .update_contact(ada, 0, again, TODAY)
+        .await
+        .expect("changed twice");
+    let (gone, _) = add(&phone, "Nobody").await;
+    let archive = fields(json!({ "archived": true }));
+    phone
+        .update_contact(gone, 0, archive, TODAY)
+        .await
+        .expect("archived");
+    phone.delete_contact(gone, 0).await.expect("deleted");
+    assert_eq!(phone.read_unsent().expect("unlocked").count, 2);
+    assert!(!machine.has_seen("Admiral") && !machine.has_seen("Nobody"));
+
+    // The app was closed meanwhile, and opens with the keys from the secret store.
+    let keys = phone.export_keys().expect("unlocked");
+    let session = phone.session().expect("signed in");
+    drop(phone);
+    let phone = machine.client();
+    phone.resume(session);
+    assert_eq!(phone.unlock_with_keys(&keys).await, Ok(Access::Unlocked));
+    assert_eq!(machine.files.borrow().len(), 2, "without the unused one");
+    let kept = phone.read_contact(grace).expect("there");
+    assert_eq!(kept.data.work.as_deref(), Some("Admiral"));
+    assert_eq!(phone.read_file(photo.id).await.expect("here"), large);
+
+    machine.breaks.set(None);
+    phone.sync().await.expect("sent");
+    assert_eq!(phone.read_unsent().expect("unlocked").count, 0);
+    assert!(machine.waiting.borrow().is_empty());
+    assert!(machine.files.borrow().is_empty(), "large files do not stay");
+    assert_eq!(count(&db, "records").await, 2);
+    laptop.sync().await.expect("synced");
+    let seen = laptop.read_contact(grace).expect("arrived");
+    assert_eq!(seen.data.work.as_deref(), Some("Admiral"));
+    assert_eq!(laptop.read_file(photo.id).await.expect("sent"), large);
+    assert!(laptop.read_contact(ada).expect("arrived").data.archived);
+}
+
+#[sqlx::test(migrations = false)]
+#[ignore = "requires Postgres; see the local checks in CLAUDE.md"]
+async fn the_person_decides_a_conflict(db: DbPool) {
+    migrate::prepare(&db, true).await.expect("migrated");
+    let app = app_on(db).await;
+    let (machine, phone, _) = start(&app).await;
+    let mut contacts = Vec::new();
+    for name in ["Ada", "Grace", "Linus", "Margaret"] {
+        contacts.push(add(&phone, name).await);
+    }
+    let (_, laptop) = join(&app).await;
+    let change = |work: &str| fields(json!({ "work": work }));
+    let archive = || fields(json!({ "archived": true }));
+
+    machine.breaks.set(OFFLINE);
+    for (id, revision) in &contacts {
+        let changed = phone.update_contact(*id, *revision, change("Phone"), TODAY);
+        changed.await.expect("kept here");
+    }
+    for (id, revision) in &contacts[..2] {
+        let changed = laptop.update_contact(*id, *revision, change("Laptop"), TODAY);
+        changed.await.expect("saved");
+    }
+    // The same change on both sides is none, and a deleted contact is one.
+    let (same, revision) = contacts[2];
+    let changed = laptop.update_contact(same, revision, change("Phone"), TODAY);
+    changed.await.expect("saved");
+    let (deleted, revision) = contacts[3];
+    let archived = laptop.update_contact(deleted, revision, archive(), TODAY);
+    let archived = archived.await.expect("archived");
+    let done = laptop.delete_contact(deleted, archived.revision).await;
+    done.expect("deleted");
+
+    machine.breaks.set(None);
+    phone.sync().await.expect("synced");
+    let unsent = phone.read_unsent().expect("unlocked");
+    assert_eq!((unsent.count, unsent.conflicts.len()), (3, 3));
+    for conflict in &unsent.conflicts {
+        let mine = conflict.mine.as_ref().expect("changed here");
+        assert_eq!(mine["work"], json!("Phone"));
+        match &conflict.theirs {
+            Some(theirs) => assert_eq!(theirs["work"], json!("Laptop")),
+            None => assert_eq!(conflict.id, deleted),
+        }
+    }
+    laptop.sync().await.expect("synced");
+    let untouched = laptop.read_contact(contacts[0].0).expect("there");
+    assert_eq!(untouched.data.work.as_deref(), Some("Laptop"));
+
+    phone.settle(contacts[0].0, true).await.expect("mine");
+    phone.settle(contacts[1].0, false).await.expect("theirs");
+    phone.settle(deleted, true).await.expect("mine");
+    assert_eq!(phone.read_unsent().expect("unlocked").count, 0);
+    laptop.sync().await.expect("synced");
+    for client in [&phone, &laptop] {
+        let work = |id| client.read_contact(id).expect("there").data.work;
+        assert_eq!(work(contacts[0].0).as_deref(), Some("Phone"));
+        assert_eq!(work(contacts[1].0).as_deref(), Some("Laptop"));
+        assert_eq!(names(client).len(), 4);
+        assert!(client.read_contact(deleted).is_err(), "it has another id");
+    }
+}
+
+#[sqlx::test(migrations = false)]
+#[ignore = "requires Postgres; see the local checks in CLAUDE.md"]
+async fn a_change_survives_a_new_key_and_a_restored_server(db: DbPool) {
+    migrate::prepare(&db, true).await.expect("migrated");
+    let app = app_on(db.clone()).await;
+    let (machine, phone, _) = start(&app).await;
+    let (grace, revision) = add(&phone, "Grace").await;
+    let (_, laptop) = join(&app).await;
+    let old_keys = phone.export_keys().expect("unlocked");
+    let work = |work: &str| fields(json!({ "work": work }));
+
+    machine.breaks.set(OFFLINE);
+    let changed = phone.update_contact(grace, revision, work("Admiral"), TODAY);
+    changed.await.expect("kept here");
+    let next = create_recovery_key();
+    laptop.replace_key(PASSWORD, &next).await.expect("replaced");
+    machine.breaks.set(None);
+    assert_eq!(phone.sync().await.err(), Some(ClientError::Locked));
+    assert_eq!(phone.unlock_with_keys(&old_keys).await, Ok(Access::Locked));
+    let unlocked = phone.unlock(&Secret::RecoveryKey(next)).await;
+    unlocked.expect("with the new key");
+    phone.sync().await.expect("sent");
+    let unsent = phone.read_unsent().expect("unlocked");
+    assert_eq!((unsent.count, unsent.conflicts.len()), (0, 0));
+    laptop.sync().await.expect("synced");
+    let seen = laptop.read_contact(grace).expect("there");
+    assert_eq!(seen.data.work.as_deref(), Some("Admiral"));
+
+    machine.breaks.set(OFFLINE);
+    add(&phone, "Ada").await;
+    let changed = phone.update_contact(grace, seen.revision, work("Retired"), TODAY);
+    changed.await.expect("kept here");
+    sqlx::raw_sql("DELETE FROM records; UPDATE histories SET id = gen_random_uuid(), revision = 0")
+        .execute(&db)
+        .await
+        .expect("restored");
+    machine.breaks.set(None);
+    phone.sync().await.expect("sent");
+    assert_eq!(names(&phone), ["Ada", "Grace"]);
+    assert_eq!(count(&db, "records").await, 2);
 }
 
 /// Breaks the connection at every request of a replacement of the key, before or after it reached

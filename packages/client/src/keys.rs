@@ -220,6 +220,11 @@ impl<D: Device> Client<D> {
 
     /// Keeps an opened key in memory, and reads the contacts that the device has.
     async fn hold(&self, keys: Keys, header: Header) -> Outcome<()> {
+        self.hold_all(vec![keys], header).await
+    }
+
+    /// The first key is the current one.
+    async fn hold_all(&self, mut known: Vec<Keys>, header: Header) -> Outcome<()> {
         let retired = match self.read_retired().await {
             // Whatever an older key encrypted then opens with the next connection.
             Err(ClientError::Unreachable) => Vec::new(),
@@ -229,7 +234,13 @@ impl<D: Device> Client<D> {
             let mut state = self.state.borrow_mut();
             state.epoch = header.epoch;
             state.header = Some(header);
-            state.keys = collect_keys(keys, &retired);
+            let mut keys = collect_keys(known.remove(0), &retired);
+            for older in known {
+                if keys.iter().all(|key| key.kid() != older.kid()) {
+                    keys.push(older);
+                }
+            }
+            state.keys = keys;
         }
         self.restore().await
     }
@@ -290,6 +301,39 @@ impl<D: Device> Client<D> {
             Err(error) if error.has_code("UNTRUSTED") => Err(error),
             Err(_) => Ok(access),
         }
+    }
+
+    /// The keys for the secret store of the system, so that the device opens without a password.
+    /// Everything can be read with them.
+    pub fn export_keys(&self) -> Outcome<String> {
+        let state = self.state.borrow();
+        state.key()?;
+        let keys: Vec<_> = state.keys.iter().map(Keys::export).collect();
+        Ok(keys
+            .iter()
+            .map(|key| key.as_str())
+            .collect::<Vec<_>>()
+            .join(" "))
+    }
+
+    /// Unlocks with what [`Client::export_keys`] gave. An account whose key was replaced since stays
+    /// locked.
+    pub async fn unlock_with_keys(&self, exported: &str) -> Outcome<Access> {
+        let keys = exported
+            .split(' ')
+            .map(Keys::import)
+            .collect::<Result<Vec<_>, _>>()?;
+        self.state.borrow_mut().keys.clone_from(&keys);
+        let header = match self.check().await {
+            Ok(Access::Unlocked) => self.state.borrow().header.clone(),
+            other => {
+                self.state.borrow_mut().lock();
+                return other;
+            }
+        };
+        self.hold_all(keys, header.ok_or(ClientError::Locked)?)
+            .await?;
+        Ok(Access::Unlocked)
     }
 
     pub fn ways(&self) -> Vec<Way> {
@@ -457,6 +501,7 @@ impl<D: Device> Client<D> {
             cursor: state.cursor.clone(),
             epoch: state.epoch,
             header: state.header.clone(),
+            uploads: state.uploads.clone(),
         }
     }
 }

@@ -1,5 +1,5 @@
 use rolodex_client::{Answer, Device, DeviceError, Meta, Request};
-use rolodex_contracts::RecordState;
+use rolodex_contracts::{RecordState, RecordWrite};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use uuid::Uuid;
@@ -22,6 +22,10 @@ export interface Host {
   loadRecords(user: string): Promise<string>;
   /** With `anew`, everything that was kept before goes first. */
   save(user: string, meta: string, records: string, anew: boolean): Promise<void>;
+  /** Changes that the server does not have yet, as a JSON list. */
+  loadWaiting(user: string): Promise<string>;
+  /** Each change takes the place of an earlier one with the same id. The settled ones go. */
+  saveWaiting(user: string, writes: string, settled: string[]): Promise<void>;
   loadFile(user: string, id: string): Promise<{ kid: string; content: Uint8Array } | undefined>;
   saveFile(user: string, id: string, kid: string, content: Uint8Array): Promise<void>;
   removeFiles(user: string, ids: string[]): Promise<void>;
@@ -56,6 +60,15 @@ extern "C" {
         meta: &str,
         records: &str,
         anew: bool,
+    ) -> Result<(), JsValue>;
+    #[wasm_bindgen(method, catch, js_name = loadWaiting)]
+    async fn load_waiting(this: &Host, user: &str) -> Result<JsValue, JsValue>;
+    #[wasm_bindgen(method, catch, js_name = saveWaiting)]
+    async fn save_waiting(
+        this: &Host,
+        user: &str,
+        writes: &str,
+        settled: Vec<String>,
     ) -> Result<(), JsValue>;
     #[wasm_bindgen(method, catch, js_name = loadFile)]
     async fn load_file(this: &Host, user: &str, id: &str) -> Result<JsValue, JsValue>;
@@ -152,6 +165,24 @@ impl Device for Browser {
         let (meta, records) = (to_text(meta)?, to_text(&records)?);
         self.0
             .save(&user_id.to_string(), &meta, &records, anew)
+            .await
+            .map_err(fail)
+    }
+
+    async fn load_waiting(&self, user_id: Uuid) -> Result<Vec<RecordWrite>, DeviceError> {
+        let writes = self.0.load_waiting(&user_id.to_string()).await;
+        Ok(read(&writes.map_err(fail)?)?.unwrap_or_default())
+    }
+
+    async fn save_waiting(
+        &self,
+        user_id: Uuid,
+        writes: &[RecordWrite],
+        settled: &[Uuid],
+    ) -> Result<(), DeviceError> {
+        let settled = settled.iter().map(Uuid::to_string).collect();
+        self.0
+            .save_waiting(&user_id.to_string(), &to_text(&writes)?, settled)
             .await
             .map_err(fail)
     }

@@ -136,6 +136,18 @@ impl Rolodex {
         self.0.lock();
     }
 
+    /// The keys for the secret store of the system. Everything can be read with them.
+    #[wasm_bindgen(js_name = exportKeys)]
+    pub fn export_keys(&self) -> Answer<String> {
+        self.0.export_keys().map_err(throw)
+    }
+
+    /// `"locked"` when the account has another key by now.
+    #[wasm_bindgen(js_name = unlockWithKeys)]
+    pub async fn unlock_with_keys(&self, keys: &str) -> Answer<String> {
+        write(self.0.unlock_with_keys(keys).await)
+    }
+
     pub fn ways(&self) -> Answer<String> {
         write(Ok(self.0.ways()))
     }
@@ -186,6 +198,16 @@ impl Rolodex {
     /// Whether something changed.
     pub async fn sync(&self) -> Answer<bool> {
         self.0.sync().await.map_err(throw)
+    }
+
+    /// Changes that the server does not have yet.
+    pub fn unsent(&self) -> Answer<String> {
+        write(self.0.read_unsent())
+    }
+
+    /// Ends a conflict with another device.
+    pub async fn settle(&self, id: &str, keep_mine: bool) -> Answer<()> {
+        self.0.settle(read_id(id)?, keep_mine).await.map_err(throw)
     }
 
     pub async fn devices(&self) -> Answer<String> {

@@ -31,6 +31,7 @@ import {
   ArrowDownAZ,
   ArrowUpAZ,
   CircleHelp,
+  CloudOff,
   Columns3,
   Ellipsis,
   List,
@@ -96,7 +97,7 @@ export function Workspace({
   const searchInput = useRef<HTMLInputElement>(null);
   const opening = useRef(0);
 
-  const { people, results, linksOf } = vault;
+  const { people, results, linksOf, unsent } = vault;
   const { view } = preferences;
   const filtered = Object.keys(filters).length > 0;
   const heading = filtered
@@ -108,7 +109,7 @@ export function Workspace({
       people.has(pair.right) &&
       !preferences.distinct.includes(pairKey(pair))
   );
-  const pairsKey = pairs.map(pairKey).join();
+  const reviewKey = [...pairs.map(pairKey), ...unsent.conflicts.map(({ id }) => id)].join();
   const shown = groupContacts(results, preferences, heading).flatMap((group) => group.contacts);
   const chosen = selected.flatMap((id) => people.get(id) ?? []);
 
@@ -300,6 +301,7 @@ export function Workspace({
   const reviewContent = (
     <Review
       key={pair ? pairKey(pair) : "all"}
+      conflicts={unsent.conflicts}
       pairs={reviewPairs}
       people={people}
       open={open}
@@ -321,13 +323,24 @@ export function Workspace({
   useBack(view === "Relationships", () => show("List"));
   useBack(page !== "contacts", leavePage);
   useBack(selected.length > 0, () => select([]));
+  const reviews = pairs.length + unsent.conflicts.length;
+  const askSignOut = () =>
+    ask({
+      title: "Sign Out of This Device?",
+      text: unsent.count
+        ? `${plural(unsent.count, "Change")} Did Not Reach the Server Yet and Would Be Lost. Connect First to Keep Them.`
+        : "Its Encrypted Copy of Your Contacts Is Deleted. The Server Keeps Them.",
+      action: "Sign Out",
+      danger: unsent.count > 0,
+      run: signOut,
+    });
   const menu: [string, LucideIcon, () => void][] = [
     ["Settings", SettingsIcon, () => go("settings")],
     ["Import and Export", Upload, () => setPopup("transfer")],
     ["Archived", Archive, () => go("archived")],
     ["Help and Shortcuts", CircleHelp, () => setPopup("shortcuts")],
     ["Lock Rolodex", Lock, () => attempt(lock)],
-    ["Sign Out", LogOut, () => attempt(signOut)],
+    ["Sign Out", LogOut, askSignOut],
   ];
   const directory = page === "contacts" || (page === "review" && !phone);
   const DirectionIcon = preferences.descending ? ArrowUpAZ : ArrowDownAZ;
@@ -422,7 +435,7 @@ export function Workspace({
 
       {page === "settings" && (
         <Settings
-          {...{ vault, preferences, set, ask, signOut }}
+          {...{ vault, preferences, set, ask, askSignOut }}
           isAdministrator={me?.isAdministrator ?? false}
           back={() => go("contacts")}
           showSynced={() => applyFilters({ phone_sync: ["true"] })}
@@ -482,14 +495,22 @@ export function Workspace({
             {view === "List" &&
               preferences.reviewBanner &&
               !filtered &&
-              pairs.length > 0 &&
-              pairsKey !== dismissed && (
+              reviews > 0 &&
+              reviewKey !== dismissed && (
                 <ReviewBanner
-                  count={pairs.length}
+                  duplicates={pairs.length}
+                  conflicts={unsent.conflicts.length}
                   review={() => go("review")}
-                  dismiss={() => dismiss(pairsKey)}
+                  dismiss={() => dismiss(reviewKey)}
                 />
               )}
+            {unsent.count > unsent.conflicts.length && (
+              <p className="unsent" role="status">
+                <CloudOff />
+                {plural(unsent.count - unsent.conflicts.length, "Contact")} Will Be Sent Once the
+                Server Can Be Reached
+              </p>
+            )}
             {view !== "Relationships" && (
               <div className="phone-only phone-count">
                 <span className="grow">{plural(results.length, "Contact")}</span>
@@ -514,7 +535,7 @@ export function Workspace({
         current={
           page === "review" ? "Review" : directory && (view === "Relationships" ? view : "Contacts")
         }
-        reviews={pairs.length}
+        reviews={reviews}
         show={show}
         review={() => go("review")}
       />

@@ -1,15 +1,22 @@
-import { duplicates, proposals } from "@web/api";
+import { duplicates, keys, proposals } from "@web/api";
 import { Failure, IconButton, Tabs } from "@web/components/Controls";
 import { DropFile } from "@web/components/DropFile";
 import { Avatar } from "@web/components/Person";
 import { entry, fieldLabel, fieldText, job } from "@web/format";
 import { readText } from "@web/media";
-import type { Changes, Contact, ContactData, Duplicate, ProposalPreview } from "@web/types";
+import type {
+  Changes,
+  Conflict,
+  Contact,
+  ContactData,
+  Duplicate,
+  ProposalPreview,
+} from "@web/types";
 import { message, useRead } from "@web/vault";
 import { ArrowLeftRight, Briefcase, type LucideIcon, Mail, Phone } from "lucide-react";
 import { useCallback, useState } from "react";
 
-const TABS = ["Suggestions", "Duplicates"] as const;
+const TABS = ["Suggestions", "Duplicates", "Conflicts"] as const;
 const MAX_PROPOSAL = 8 * 1024;
 
 export const pairKey = ({ left, right }: Duplicate) => [left, right].sort().join(" ");
@@ -122,6 +129,80 @@ function Pair({
         </button>
       </footer>
     </>
+  );
+}
+
+/** What this device changed without a connection, next to what another device made of it. */
+function Conflicts({ conflicts, refresh }: { conflicts: Conflict[]; refresh: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  async function settle(id: string, keepMine: boolean) {
+    setBusy(true);
+    setError("");
+    try {
+      await keys.settle(id, keepMine);
+    } catch (reason) {
+      setError(message(reason));
+    } finally {
+      setBusy(false);
+      refresh();
+    }
+  }
+  if (!conflicts.length) return <p>No Contact Was Changed on Two Devices at Once</p>;
+  return (
+    <fieldset disabled={busy}>
+      <p>
+        These Contacts Changed Here Without a Connection and on Another Device. Choose What Stays.
+      </p>
+      {conflicts.map(({ id, name, mine, theirs }) => {
+        const fields = [
+          ...new Set([...Object.keys(mine ?? {}), ...Object.keys(theirs ?? {})]),
+        ] as (keyof ContactData)[];
+        return (
+          <section key={id} aria-label={name}>
+            <span className="row">
+              <Avatar name={name} size={28} />
+              <strong>{name}</strong>
+            </span>
+            {mine && theirs ? (
+              <table>
+                <thead>
+                  <tr>
+                    <th>Field</th>
+                    <th>Here</th>
+                    <th>On the Other Device</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {fields.map((key) => (
+                    <tr key={key}>
+                      <td>{fieldLabel(key)}</td>
+                      <td>{fieldText(mine[key])}</td>
+                      <td>{fieldText(theirs[key])}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            ) : (
+              <p>
+                {mine
+                  ? "Another Device Deleted This Contact. Its Photos and Files on the Server Are Gone."
+                  : "You Deleted This Contact Here, and Another Device Changed It."}
+              </p>
+            )}
+            <footer>
+              <button type="button" className="button" onClick={() => settle(id, false)}>
+                {theirs ? "Use the Other" : "Delete It Here, Too"}
+              </button>
+              <button type="button" className="button accent" onClick={() => settle(id, true)}>
+                {mine ? "Keep Mine" : "Delete It Everywhere"}
+              </button>
+            </footer>
+          </section>
+        );
+      })}
+      <Failure text={error} />
+    </fieldset>
   );
 }
 
@@ -243,12 +324,14 @@ function Suggestions({ refresh }: { refresh: () => void }) {
 }
 
 export function Review({
+  conflicts,
   pairs,
   people,
   open,
   distinct,
   refresh,
 }: {
+  conflicts: Conflict[];
   pairs: Duplicate[];
   people: Map<string, Contact>;
   open: (id: string) => void;
@@ -256,7 +339,7 @@ export function Review({
   refresh: () => void;
 }) {
   const [tab, setTab] = useState<(typeof TABS)[number]>(
-    pairs.length ? "Duplicates" : "Suggestions"
+    conflicts.length ? "Conflicts" : pairs.length ? "Duplicates" : "Suggestions"
   );
   const [chosen, choose] = useState("");
   const [swapped, setSwapped] = useState(false);
@@ -264,10 +347,15 @@ export function Review({
   const [left, right] = pair ? [people.get(pair.left), people.get(pair.right)] : [];
   return (
     <>
-      <Tabs options={TABS} value={tab} change={setTab} counts={{ Duplicates: pairs.length }} />
-      {tab === "Suggestions" ? (
-        <Suggestions refresh={refresh} />
-      ) : (
+      <Tabs
+        options={TABS}
+        value={tab}
+        change={setTab}
+        counts={{ Duplicates: pairs.length, Conflicts: conflicts.length }}
+      />
+      {tab === "Conflicts" && <Conflicts {...{ conflicts, refresh }} />}
+      {tab === "Suggestions" && <Suggestions refresh={refresh} />}
+      {tab === "Duplicates" && (
         <>
           {!pairs.length && <p>No Possible Duplicates</p>}
           <div className="wrap">

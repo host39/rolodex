@@ -1,9 +1,11 @@
-use rolodex_contracts::RecordState;
+use std::collections::BTreeSet;
+
+use rolodex_contracts::{RecordState, RecordWrite};
 use rsauth::vault::Header;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-/// The device around this crate. Failing to store something only costs a later download.
+/// The device around this crate.
 #[expect(
     async_fn_in_trait,
     reason = "a browser runs all of it on one thread, so nothing has to be sent to another"
@@ -27,7 +29,18 @@ pub trait Device {
         anew: bool,
     ) -> Result<(), DeviceError>;
 
-    /// A small file that was kept, still encrypted, with the id of its key.
+    /// Changes that the server does not have yet, still encrypted.
+    async fn load_waiting(&self, user_id: Uuid) -> Result<Vec<RecordWrite>, DeviceError>;
+
+    /// Keeps changes, each in place of an earlier one of the same contact. Forgets the `settled`.
+    async fn save_waiting(
+        &self,
+        user_id: Uuid,
+        writes: &[RecordWrite],
+        settled: &[Uuid],
+    ) -> Result<(), DeviceError>;
+
+    /// A file that was kept, still encrypted, with the id of its key.
     async fn load_file(
         &self,
         user_id: Uuid,
@@ -105,4 +118,7 @@ pub struct Meta {
     pub epoch: i64,
     /// The locked keys, to unlock without a connection.
     pub header: Option<Header>,
+    /// Files that only this device has so far.
+    #[serde(default)]
+    pub uploads: BTreeSet<Uuid>,
 }

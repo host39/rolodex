@@ -45,11 +45,20 @@ These answers have a meaning for a device.
 
 | Code | What the device does |
 | --- | --- |
-| `RECORD_CHANGED` | Reads the changes and shows that another device was faster. Nothing is overwritten |
+| `RECORD_CHANGED` | Reads the changes. Where both devices changed the same contact, it waits for the person. Nothing is overwritten |
 | `CURSOR_UNKNOWN` | Reads everything again, because the server was restored from a backup |
 | `ENCRYPTION_KEY_REPLACED` | Asks to unlock with the new key |
 
-After a write without an answer, the device first looks whether the server stored it.
+## Without a Connection
+
+Everything works from the encrypted copy on the device, in the browser and in the apps. Only signing in, a photo or file that is not on the device, and changes to keys, sessions and people need the server.
+
+A change that cannot reach the server is encrypted and kept on the device. It waits together with its files, survives a restart, and goes out at the next exchange. After a write without an answer, the device first looks whether the server stored it.
+
+Another device may have changed the same contact in the meantime. If both sides hold the same, nothing happens. Otherwise the contact is listed under **Review**, field by field, and the person decides. No clock decides, and nothing is overwritten before that.
+
+- A contact that another device deleted and the person keeps becomes a new contact. Its files that are not on this device are gone.
+- Signing out deletes the copy with everything that waits, so the app says how many changes would be lost.
 
 ## Limits
 

@@ -203,6 +203,14 @@
 .sheet.panel .banner {
   margin: 14px 16px 4px;
 }
+.unsent {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 10px 18px;
+  color: var(--muted);
+}
 .banner > svg:first-child {
   color: var(--suggestion-line);
 }

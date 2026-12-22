@@ -3,14 +3,21 @@ import { plural } from "@web/format";
 import { ChevronRight, Sparkles } from "lucide-react";
 
 export function ReviewBanner({
-  count,
+  duplicates,
+  conflicts,
   review,
   dismiss,
 }: {
-  count: number;
+  duplicates: number;
+  conflicts: number;
   review: () => void;
   dismiss: () => void;
 }) {
+  const count = duplicates + conflicts;
+  const parts = [
+    conflicts > 0 && `${plural(conflicts, "Contact")} Changed on Two Devices`,
+    duplicates > 0 && plural(duplicates, "Possible Duplicate"),
+  ];
   return (
     <div className="banner">
       <Sparkles />
@@ -18,7 +25,7 @@ export function ReviewBanner({
         <strong>{count === 1 ? "1 Thing" : `${count} Things`} to Review</strong>
         <span className="desktop-only">
           {" · "}
-          {plural(count, "Possible Duplicate")}
+          {parts.filter(Boolean).join(" · ")}
         </span>
       </button>
       <button type="button" className="button desktop-only" onClick={review}>

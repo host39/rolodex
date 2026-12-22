@@ -236,11 +236,11 @@ function describe({ userAgent }: SignedInDevice) {
 
 export function Account({
   ask,
-  signOut,
+  askSignOut,
   children,
 }: {
   ask: (question: Question) => void;
-  signOut: () => Promise<void>;
+  askSignOut: () => void;
   /** When this device locks. */
   children: ReactNode;
 }) {
@@ -309,18 +309,7 @@ export function Account({
         <button type="button" className="button" onClick={() => setPopup("change")}>
           Change Password
         </button>
-        <button
-          type="button"
-          className="button"
-          onClick={() =>
-            ask({
-              title: "Sign Out of This Device?",
-              text: "Its Encrypted Copy of Your Contacts Is Deleted. The Server Keeps Them.",
-              action: "Sign Out",
-              run: signOut,
-            })
-          }
-        >
+        <button type="button" className="button" onClick={askSignOut}>
           Sign Out
         </button>
       </Setting>

@@ -13,6 +13,20 @@ export interface Welcome {
   registration: "off" | "pending" | "open";
 }
 
+/** Fields that this and another device changed. A side is missing where the contact was deleted. */
+export interface Conflict {
+  id: string;
+  name: string;
+  mine?: Changes | null;
+  theirs?: Changes | null;
+}
+
+/** Changes that the server does not have yet, those with a conflict included. */
+export interface Unsent {
+  count: number;
+  conflicts: Conflict[];
+}
+
 /** What this device can do with the contacts. A `new` account has no key yet. */
 export type Access = "new" | "locked" | "unlocked";
 
@@ -83,6 +97,8 @@ export interface Contact {
   /** The file with its picture. */
   photo?: string;
   upcoming?: ComingUp[];
+  /** The server does not have the latest change yet. */
+  isWaiting?: boolean;
 }
 
 /**

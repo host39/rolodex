@@ -1,0 +1,418 @@
+//! Changes that the server does not have yet, because there was no connection. The device keeps
+//! them encrypted and sends them later. When another device changed the same contact meanwhile, the
+//! person decides.
+
+use std::collections::BTreeSet;
+
+use rolodex_contracts::{MAX_WRITES, RecordState, RecordWrite};
+use rolodex_domain::{Contact, Entry, Write};
+use serde::Serialize;
+use serde_json::{Map, Value};
+use uuid::Uuid;
+
+use crate::contacts::to_fields;
+use crate::device::Device;
+use crate::error::{ClientError, Outcome};
+use crate::files::random_id;
+use crate::state::{Client, State};
+use crate::sync::{open, seal};
+
+/// How often sending starts again because another device was faster.
+const ATTEMPTS: u32 = 3;
+/// Most characters of encrypted contacts in one request, well under what the server takes.
+const BATCH: usize = 16 * 1024 * 1024;
+
+/// A change of this device. The book has the contact as it is here, or none once it is deleted.
+pub(crate) struct Waiting {
+    /// The revision that it replaces.
+    pub revision: i64,
+    /// The contact before the change, if the device still knows it.
+    base: Option<Contact>,
+    /// What another device made of it meanwhile.
+    theirs: Option<Theirs>,
+}
+
+struct Theirs {
+    revision: i64,
+    contact: Option<Contact>,
+}
+
+/// A contact that this and another device changed. Both sides only have the fields that differ,
+/// and are missing where the contact was deleted.
+#[derive(Clone, Debug, Serialize)]
+pub struct Conflict {
+    pub id: Uuid,
+    pub name: String,
+    pub mine: Option<Map<String, Value>>,
+    pub theirs: Option<Map<String, Value>>,
+}
+
+/// What the server does not have yet.
+#[derive(Clone, Debug, Default, Serialize)]
+pub struct Unsent {
+    /// Contacts with changes, those with a conflict included.
+    pub count: usize,
+    pub conflicts: Vec<Conflict>,
+}
+
+/// How a record from the server meets a change that waits.
+pub(crate) enum Meeting {
+    /// Nothing waits, or the server has the same by now. The record counts.
+    Take,
+    /// The change stays, and the book with it.
+    Keep,
+}
+
+impl Waiting {
+    fn new(revision: i64) -> Self {
+        Self {
+            revision,
+            base: None,
+            theirs: None,
+        }
+    }
+}
+
+impl State {
+    fn mine(&self, id: Uuid) -> Option<&Contact> {
+        self.book.get(id).ok().map(|entry| &entry.contact)
+    }
+
+    /// Looks at a record before the book takes it over. Collects in `changed` whatever the device
+    /// has to store again.
+    pub fn meet(
+        &mut self,
+        record: &RecordState,
+        contact: Option<&Contact>,
+        changed: &mut BTreeSet<Uuid>,
+    ) -> Meeting {
+        let is_same = self.mine(record.id) == contact;
+        let Some(waiting) = self.waiting.get_mut(&record.id) else {
+            return Meeting::Take;
+        };
+        if record.revision <= waiting.revision {
+            if record.revision == waiting.revision {
+                waiting.base = contact.cloned();
+            }
+            return Meeting::Keep;
+        }
+        // Something that does not open here is no reason to lose the change.
+        if record.body.is_some() && contact.is_none() {
+            return Meeting::Keep;
+        }
+        changed.insert(record.id);
+        if is_same {
+            self.waiting.remove(&record.id);
+            return Meeting::Take;
+        }
+        // Another device encrypted it again and changed nothing.
+        if contact.is_some() && waiting.base.as_ref() == contact {
+            waiting.theirs = None;
+            self.rebase(record.id, record.revision);
+            return Meeting::Keep;
+        }
+        waiting.theirs = Some(Theirs {
+            revision: record.revision,
+            contact: contact.cloned(),
+        });
+        self.changes += 1;
+        Meeting::Keep
+    }
+
+    /// Lets a change replace another revision than before.
+    fn rebase(&mut self, id: Uuid, revision: i64) {
+        if let Some(waiting) = self.waiting.get_mut(&id) {
+            waiting.revision = revision;
+        }
+        if let Some(contact) = self.mine(id).cloned() {
+            self.book.insert(id, Entry { revision, contact });
+        }
+        self.changes += 1;
+    }
+
+    /// The server lost its history. What waits becomes new, unless the server still has something.
+    pub fn restart(&mut self) -> BTreeSet<Uuid> {
+        let ids: BTreeSet<Uuid> = self.waiting.keys().copied().collect();
+        let kept: Vec<_> = ids
+            .iter()
+            .filter_map(|id| Some((*id, self.mine(*id)?.clone())))
+            .collect();
+        self.book = rolodex_domain::Book::default();
+        for (id, contact) in kept {
+            self.book.insert(
+                id,
+                Entry {
+                    revision: 0,
+                    contact,
+                },
+            );
+        }
+        for waiting in self.waiting.values_mut() {
+            *waiting = Waiting::new(0);
+        }
+        self.unreadable.clear();
+        self.cursor = None;
+        self.changes += 1;
+        ids
+    }
+
+    /// The next changes to send, with the contacts as they are now.
+    fn next_batch(&self) -> Outcome<Vec<(RecordWrite, Option<Contact>)>> {
+        let keys = self.key()?;
+        let mut length = 0;
+        let mut batch = Vec::new();
+        let ready = self.waiting.iter().filter(|(_, one)| one.theirs.is_none());
+        for (id, waiting) in ready.take(MAX_WRITES) {
+            let contact = self.mine(*id).cloned();
+            let write = to_write(&keys, *id, waiting.revision, contact.as_ref())?;
+            length += write.body.as_ref().map_or(0, |body| body.sealed.len());
+            if length > BATCH && !batch.is_empty() {
+                break;
+            }
+            batch.push((write, contact));
+        }
+        Ok(batch)
+    }
+
+    /// The fields in which both sides differ.
+    fn describe(&self, id: Uuid, theirs: &Theirs) -> Outcome<Conflict> {
+        let mine = self.mine(id);
+        let name = mine.or(theirs.contact.as_ref()).map(|one| one.name.clone());
+        let mut mine = mine.map(to_fields).transpose()?;
+        let mut other = theirs.contact.as_ref().map(to_fields).transpose()?;
+        if let (Some(mine), Some(other)) = (&mut mine, &mut other) {
+            let before = mine.clone();
+            mine.retain(|field, value| other.get(field) != Some(value));
+            other.retain(|field, value| before.get(field) != Some(value));
+        }
+        Ok(Conflict {
+            id,
+            name: name.unwrap_or_default(),
+            mine,
+            theirs: other,
+        })
+    }
+}
+
+pub(crate) fn to_write(
+    keys: &rsauth::vault::Keys,
+    id: Uuid,
+    revision: i64,
+    contact: Option<&Contact>,
+) -> Outcome<RecordWrite> {
+    Ok(RecordWrite {
+        id,
+        revision,
+        body: contact.map(|contact| seal(keys, id, contact)).transpose()?,
+        files: contact.map(Contact::file_ids).unwrap_or_default(),
+    })
+}
+
+impl<D: Device> Client<D> {
+    /// Changes that this device still has to send, and those that need a decision.
+    pub fn read_unsent(&self) -> Outcome<Unsent> {
+        let state = self.state.borrow();
+        state.key()?;
+        let conflicts = state.waiting.iter().filter_map(|(id, waiting)| {
+            let theirs = waiting.theirs.as_ref()?;
+            Some(state.describe(*id, theirs))
+        });
+        Ok(Unsent {
+            count: state.waiting.len(),
+            conflicts: conflicts.collect::<Outcome<_>>()?,
+        })
+    }
+
+    /// Reads the changes that the device kept. The records of the server come after this.
+    pub(crate) async fn restore_waiting(&self) -> Outcome<()> {
+        let kept = self.device.load_waiting(self.user_id()?).await?;
+        let mut state = self.state.borrow_mut();
+        for RecordWrite {
+            id, revision, body, ..
+        } in kept
+        {
+            let contact = body.as_ref().and_then(|body| open(&state.keys, id, body));
+            match contact {
+                Some(contact) => state.book.insert(id, Entry { revision, contact }),
+                // It stays on the device, for when its key is there.
+                None if body.is_some() => {
+                    state.unreadable.insert(id);
+                    continue;
+                }
+                None => state.book.remove(id),
+            }
+            state.waiting.insert(id, Waiting::new(revision));
+        }
+        Ok(())
+    }
+
+    /// Stores these changes on the device as they are now, or removes those that no longer wait.
+    pub(crate) async fn save_waiting(&self, ids: &BTreeSet<Uuid>) -> Outcome<()> {
+        if ids.is_empty() {
+            return Ok(());
+        }
+        let user_id = self.user_id()?;
+        let (kept, settled) = {
+            let state = self.state.borrow();
+            let keys = state.key()?;
+            let mut kept = Vec::new();
+            let mut settled = Vec::new();
+            for id in ids {
+                match state.waiting.get(id) {
+                    Some(one) => {
+                        kept.push(to_write(&keys, *id, one.revision, state.mine(*id))?);
+                    }
+                    None => settled.push(*id),
+                }
+            }
+            (kept, settled)
+        };
+        Ok(self.device.save_waiting(user_id, &kept, &settled).await?)
+    }
+
+    /// Keeps changes here until the server can be reached.
+    pub(crate) async fn wait(&self, writes: Vec<Write>) -> Outcome<()> {
+        let mut ids = BTreeSet::new();
+        let gone = {
+            let mut state = self.state.borrow_mut();
+            let before: BTreeSet<Uuid> = writes
+                .iter()
+                .filter_map(|write| state.mine(write.id))
+                .flat_map(Contact::file_ids)
+                .collect();
+            for Write {
+                id,
+                revision,
+                contact,
+            } in writes
+            {
+                ids.insert(id);
+                let base = state.mine(id).cloned();
+                let is_new = revision == 0;
+                match contact {
+                    Some(contact) => state.book.insert(id, Entry { revision, contact }),
+                    None => {
+                        state.book.remove(id);
+                        // The server never had it.
+                        if is_new {
+                            state.waiting.remove(&id);
+                            continue;
+                        }
+                    }
+                }
+                state.waiting.entry(id).or_insert(Waiting {
+                    revision,
+                    base,
+                    theirs: None,
+                });
+            }
+            state.changes += 1;
+            state.find_unused(before)
+        };
+        self.save_waiting(&ids).await?;
+        self.drop_files(&gone).await
+    }
+
+    /// Sends what waits. The contacts of the server have been read just before.
+    pub(crate) async fn send_waiting(&self) -> Outcome<()> {
+        let mut misses = 0;
+        loop {
+            let batch = self.state.borrow().next_batch()?;
+            if batch.is_empty() {
+                return Ok(());
+            }
+            for (write, _) in &batch {
+                self.send_files(&write.files).await?;
+            }
+            let (writes, contacts): (Vec<_>, Vec<_>) = batch.into_iter().unzip();
+            let accepted = match self.send_writes(writes.clone()).await {
+                Err(error) if error.has_code("RECORD_CHANGED") && misses < ATTEMPTS => {
+                    misses += 1;
+                    self.pull().await?;
+                    continue;
+                }
+                Err(error) if error.has_code("ENCRYPTION_KEY_REPLACED") => {
+                    self.check().await?;
+                    return Err(ClientError::Locked);
+                }
+                accepted => accepted?,
+            };
+            let ids: BTreeSet<Uuid> = writes.iter().map(|write| write.id).collect();
+            {
+                let mut state = self.state.borrow_mut();
+                for (accepted, sent) in accepted.iter().zip(contacts) {
+                    if state.mine(accepted.id) == sent.as_ref() {
+                        state.waiting.remove(&accepted.id);
+                    } else {
+                        // It was changed again while this was on its way.
+                        state.rebase(accepted.id, accepted.revision);
+                        if let Some(waiting) = state.waiting.get_mut(&accepted.id) {
+                            waiting.base = sent;
+                        }
+                    }
+                }
+            }
+            self.keep(writes, &accepted).await?;
+            self.save_waiting(&ids).await?;
+        }
+    }
+
+    /// Ends a conflict. Without `keep_mine`, the change of this device is dropped.
+    pub async fn settle(&self, id: Uuid, keep_mine: bool) -> Outcome<()> {
+        let mut ids = BTreeSet::from([id]);
+        let gone = {
+            let mut state = self.state.borrow_mut();
+            let state = &mut *state;
+            state.key()?;
+            let Some(theirs) = state.waiting.get_mut(&id).and_then(|one| one.theirs.take()) else {
+                return Ok(());
+            };
+            let mine = state.mine(id).cloned();
+            let files = mine.as_ref().map(Contact::file_ids).unwrap_or_default();
+            let revision = theirs.revision;
+            state.changes += 1;
+            match (theirs.contact, mine) {
+                (contact, Some(mut mine)) if keep_mine && contact.is_none() => {
+                    // What is deleted stays deleted, so this becomes a new contact. The server
+                    // also deleted the files.
+                    state.waiting.remove(&id);
+                    state.book.remove(id);
+                    let uploads = &state.uploads;
+                    mine.photos.retain(|file| uploads.contains(&file.id));
+                    mine.attachments.retain(|file| uploads.contains(&file.id));
+                    let id = random_id();
+                    let revision = 0;
+                    let contact = mine;
+                    state.book.insert(id, Entry { revision, contact });
+                    state.waiting.insert(id, Waiting::new(revision));
+                    ids.insert(id);
+                }
+                (contact, _) if keep_mine => {
+                    if let Some(waiting) = state.waiting.get_mut(&id) {
+                        waiting.base = contact;
+                    }
+                    state.rebase(id, revision);
+                }
+                (contact, _) => {
+                    state.waiting.remove(&id);
+                    match contact {
+                        Some(contact) => state.book.insert(id, Entry { revision, contact }),
+                        None => state.book.remove(id),
+                    }
+                }
+            }
+            state.find_unused(files)
+        };
+        self.save_waiting(&ids).await?;
+        self.drop_files(&gone).await?;
+        self.send_or_wait().await
+    }
+
+    /// Tries to send at once. Without a connection, the next sync does it.
+    pub(crate) async fn send_or_wait(&self) -> Outcome<()> {
+        match self.send_waiting().await {
+            Err(ClientError::Unreachable) => Ok(()),
+            result => result,
+        }
+    }
+}

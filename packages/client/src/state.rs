@@ -1,5 +1,5 @@
 use std::cell::RefCell;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use rolodex_contracts::ErrorResponse;
 use rolodex_domain::{Book, Import};
@@ -11,6 +11,7 @@ use uuid::Uuid;
 use crate::account::Session;
 use crate::device::{Answer, Device, Method, Request};
 use crate::error::{ClientError, Outcome};
+use crate::waiting::Waiting;
 
 /// A device with at most one account. Its methods can overlap, because none of them keeps the
 /// state borrowed while it waits.
@@ -28,6 +29,10 @@ pub(crate) struct State {
     /// The current key, and then those that it replaced. Empty while locked.
     pub keys: Vec<Keys>,
     pub book: Book,
+    /// Changes that the server does not have yet.
+    pub waiting: BTreeMap<Uuid, Waiting>,
+    /// Files that only this device has so far.
+    pub uploads: BTreeSet<Uuid>,
     /// Counts what the book took over, to notice changes.
     pub changes: u64,
     /// Records that did not open here.
@@ -49,6 +54,8 @@ impl State {
     pub fn lock(&mut self) {
         self.keys.clear();
         self.book = Book::default();
+        self.waiting.clear();
+        self.uploads.clear();
         self.unreadable.clear();
         self.import = None;
         self.cursor = None;

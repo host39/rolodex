@@ -15,12 +15,13 @@ use crate::device::{Device, Method};
 use crate::error::{ClientError, Outcome};
 use crate::keys::Access;
 use crate::state::{Client, State, read};
+use crate::waiting::{Meeting, to_write};
 
 /// Part of every encryption, so that nothing else ever opens as a contact.
 pub const RECORD_LABEL: &str = "rolodex/record/v1";
 const KIND: &str = "contact";
 
-fn seal(keys: &Keys, id: Uuid, contact: &Contact) -> Outcome<Sealed> {
+pub(crate) fn seal(keys: &Keys, id: Uuid, contact: &Contact) -> Outcome<Sealed> {
     let Envelope { kid, sealed, .. } =
         keys.seal_value(&mut OsRandom, RECORD_LABEL, KIND, &id.to_string(), contact)?;
     if sealed.len() > MAX_SEALED {
@@ -36,7 +37,7 @@ pub(crate) fn find_key<'a>(keys: &'a [Keys], kid: &str) -> Option<&'a Keys> {
 }
 
 /// `None` for a record that does not open here, or that a newer app wrote.
-fn open(keys: &[Keys], id: Uuid, body: &Sealed) -> Option<Contact> {
+pub(crate) fn open(keys: &[Keys], id: Uuid, body: &Sealed) -> Option<Contact> {
     let envelope = Envelope {
         kid: body.kid.clone(),
         sealed: body.sealed.clone(),
@@ -47,20 +48,24 @@ fn open(keys: &[Keys], id: Uuid, body: &Sealed) -> Option<Contact> {
 }
 
 impl State {
-    /// Takes over records from the server or from the device. Returns the files that contacts no
-    /// longer have.
-    fn take(&mut self, records: &[RecordState]) -> Vec<Uuid> {
-        let mut gone = Vec::new();
+    /// Takes over records from the server or from the device.
+    fn take(&mut self, records: &[RecordState]) -> Taken {
+        let mut gone = BTreeSet::new();
+        let mut waiting = BTreeSet::new();
         for record in records {
+            let contact = record
+                .body
+                .as_ref()
+                .and_then(|body| open(&self.keys, record.id, body));
+            match self.meet(record, contact.as_ref(), &mut waiting) {
+                Meeting::Take => {}
+                Meeting::Keep => continue,
+            }
             let before: BTreeSet<Uuid> = match self.book.get(record.id) {
                 Ok(entry) if entry.revision >= record.revision => continue,
                 Ok(entry) => entry.contact.file_ids().into_iter().collect(),
                 Err(_) => BTreeSet::new(),
             };
-            let contact = record
-                .body
-                .as_ref()
-                .and_then(|body| open(&self.keys, record.id, body));
             let after = contact.as_ref().map(Contact::file_ids).unwrap_or_default();
             gone.extend(before.into_iter().filter(|id| !after.contains(id)));
             self.changes += 1;
@@ -78,17 +83,33 @@ impl State {
                 }
             }
         }
-        // A merge moves files to another contact.
-        if !gone.is_empty() {
+        Taken {
+            gone: self.find_unused(gone),
+            waiting,
+        }
+    }
+
+    /// Those of the files that no contact has. A merge moves files to another contact.
+    pub fn find_unused(&self, files: impl IntoIterator<Item = Uuid>) -> Vec<Uuid> {
+        let mut files: Vec<Uuid> = files.into_iter().collect();
+        if !files.is_empty() {
             let kept: HashSet<Uuid> = self
                 .book
                 .entries()
                 .flat_map(|(_, entry)| entry.contact.file_ids())
                 .collect();
-            gone.retain(|id| !kept.contains(id));
+            files.retain(|id| !kept.contains(id));
         }
-        gone
+        files
     }
+}
+
+/// What the device has to do after the book took over records.
+struct Taken {
+    /// Files that no contact has anymore.
+    gone: Vec<Uuid>,
+    /// Changes that wait differently now, or no longer.
+    waiting: BTreeSet<Uuid>,
 }
 
 impl<D: Device> Client<D> {
@@ -97,15 +118,23 @@ impl<D: Device> Client<D> {
         let user_id = self.user_id()?;
         let meta = self.device.load_meta(user_id).await?;
         let records = self.device.load_records(user_id).await?;
-        {
+        self.restore_waiting().await?;
+        let taken = {
             let mut state = self.state.borrow_mut();
-            state.take(&records);
-            state.cursor = meta.and_then(|meta| meta.cursor);
-        }
+            let taken = state.take(&records);
+            if let Some(meta) = meta {
+                state.cursor = meta.cursor;
+                state.uploads = meta.uploads;
+            }
+            taken
+        };
+        self.save_waiting(&taken.waiting).await?;
+        self.drop_unused_uploads().await?;
         self.save_meta().await
     }
 
-    /// Reads what other devices changed. Goes on with a replacement of the key that stopped.
+    /// Reads what other devices changed, and sends what waits here. Goes on with a replacement of
+    /// the key that stopped.
     /// Returns whether contacts changed here.
     pub async fn sync(&self) -> Outcome<bool> {
         let before = self.state.borrow().changes;
@@ -116,11 +145,12 @@ impl<D: Device> Client<D> {
             self.renew().await?;
             self.pull().await?;
         }
+        self.send_waiting().await?;
         Ok(self.state.borrow().changes != before)
     }
 
     /// Returns whether something needs the current key.
-    async fn pull(&self) -> Outcome<bool> {
+    pub(crate) async fn pull(&self) -> Outcome<bool> {
         let user_id = self.user_id()?;
         let mut anew = false;
         loop {
@@ -132,16 +162,14 @@ impl<D: Device> Client<D> {
             let page: RecordsResponse = match self.get(&path).await {
                 // The server was restored from a backup, or lost its data.
                 Err(error) if error.has_code("CURSOR_UNKNOWN") && cursor.is_some() => {
-                    let mut state = self.state.borrow_mut();
-                    state.cursor = None;
-                    state.book = rolodex_domain::Book::default();
-                    state.unreadable.clear();
+                    let waiting = self.state.borrow_mut().restart();
+                    self.save_waiting(&waiting).await?;
                     anew = true;
                     continue;
                 }
                 page => page?,
             };
-            let gone = {
+            let taken = {
                 let mut state = self.state.borrow_mut();
                 // Locked while the answer was on its way.
                 state.key()?;
@@ -153,9 +181,8 @@ impl<D: Device> Client<D> {
                 .save(user_id, &meta, &page.records, anew || cursor.is_none())
                 .await?;
             anew = false;
-            if !gone.is_empty() {
-                self.device.remove_files(user_id, &gone).await?;
-            }
+            self.save_waiting(&taken.waiting).await?;
+            self.drop_files(&taken.gone).await?;
             if !page.more {
                 return Ok(page.outdated);
             }
@@ -195,12 +222,7 @@ impl<D: Device> Client<D> {
                     .as_ref()
                     .and_then(|body| open(&keys, record.id, body));
                 let Some(contact) = contact else { continue };
-                let write = RecordWrite {
-                    id: record.id,
-                    revision: record.revision,
-                    body: Some(seal(current, record.id, &contact)?),
-                    files: contact.file_ids(),
-                };
+                let write = to_write(current, record.id, record.revision, Some(&contact))?;
                 match self.send_writes(vec![write]).await {
                     // Another device was faster.
                     Err(error) if error.has_code("RECORD_CHANGED") => {}
@@ -210,7 +232,10 @@ impl<D: Device> Client<D> {
         }
     }
 
-    async fn send_writes(&self, writes: Vec<RecordWrite>) -> Outcome<Vec<AcceptedWrite>> {
+    pub(crate) async fn send_writes(
+        &self,
+        writes: Vec<RecordWrite>,
+    ) -> Outcome<Vec<AcceptedWrite>> {
         let request = WriteRequest { writes };
         let body = self
             .write(Method::Post, "/api/v1/records", &request)
@@ -218,33 +243,38 @@ impl<D: Device> Client<D> {
         Ok(read::<WriteResponse>(&body)?.accepted)
     }
 
-    /// Stores all of the writes or none, first on the server and then here.
+    /// Stores all of the writes or none, first on the server and then here. Without a connection
+    /// they wait here.
     pub(crate) async fn store(&self, writes: Vec<Write>) -> Outcome<()> {
-        let keys = self.state.borrow().key()?;
-        let sealed: Vec<RecordWrite> = writes
-            .iter()
-            .map(|write| {
-                let contact = write.contact.as_ref();
-                Ok(RecordWrite {
-                    id: write.id,
-                    revision: write.revision,
-                    body: contact
-                        .map(|contact| seal(&keys, write.id, contact))
-                        .transpose()?,
-                    files: contact.map(Contact::file_ids).unwrap_or_default(),
-                })
-            })
-            .collect::<Outcome<_>>()?;
+        let sealed = {
+            let state = self.state.borrow();
+            let keys = state.key()?;
+            let waits = |write: &Write| state.waiting.contains_key(&write.id);
+            // A file can wait although the connection is back.
+            let files = writes.iter().filter_map(|write| write.contact.as_ref());
+            let has_upload = files
+                .flat_map(Contact::file_ids)
+                .any(|id| state.uploads.contains(&id));
+            match has_upload || writes.iter().any(waits) {
+                true => None,
+                false => Some(
+                    writes
+                        .iter()
+                        .map(|write| {
+                            to_write(&keys, write.id, write.revision, write.contact.as_ref())
+                        })
+                        .collect::<Outcome<Vec<_>>>()?,
+                ),
+            }
+        };
+        let Some(sealed) = sealed else {
+            self.wait(writes).await?;
+            return self.send_or_wait().await;
+        };
         match self.send_writes(sealed.clone()).await {
             Ok(accepted) => self.keep(sealed, &accepted).await,
-            Err(ClientError::Unreachable) => {
-                // The server can have stored it although its answer got lost.
-                self.sync().await.map_err(|_| ClientError::Unreachable)?;
-                match self.has_all(&writes) {
-                    true => Ok(()),
-                    false => Err(ClientError::Unreachable),
-                }
-            }
+            // If only the answer got lost, the next sync finds the same on the server.
+            Err(ClientError::Unreachable) => self.wait(writes).await,
             Err(error) if error.has_code("RECORD_CHANGED") => {
                 self.sync().await?;
                 Err(ContactError::Stale.into())
@@ -257,15 +287,11 @@ impl<D: Device> Client<D> {
         }
     }
 
-    fn has_all(&self, writes: &[Write]) -> bool {
-        let state = self.state.borrow();
-        writes.iter().all(|write| {
-            let stored = state.book.get(write.id).ok();
-            stored.map(|entry| &entry.contact) == write.contact.as_ref()
-        })
-    }
-
-    async fn keep(&self, writes: Vec<RecordWrite>, accepted: &[AcceptedWrite]) -> Outcome<()> {
+    pub(crate) async fn keep(
+        &self,
+        writes: Vec<RecordWrite>,
+        accepted: &[AcceptedWrite],
+    ) -> Outcome<()> {
         let records: Vec<RecordState> = writes
             .into_iter()
             .zip(accepted)
@@ -276,12 +302,10 @@ impl<D: Device> Client<D> {
             })
             .collect();
         let user_id = self.user_id()?;
-        let gone = self.state.borrow_mut().take(&records);
+        let taken = self.state.borrow_mut().take(&records);
         let meta = self.meta();
         self.device.save(user_id, &meta, &records, false).await?;
-        if !gone.is_empty() {
-            self.device.remove_files(user_id, &gone).await?;
-        }
-        Ok(())
+        self.save_waiting(&taken.waiting).await?;
+        self.drop_files(&taken.gone).await
     }
 }

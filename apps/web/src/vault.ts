@@ -1,8 +1,9 @@
-import { CHANGED, contacts } from "@web/api";
-import type { Changes, Contact, Filters, Link, Overview } from "@web/types";
+import { CHANGED, contacts, keys } from "@web/api";
+import type { Changes, Contact, Filters, Link, Overview, Unsent } from "@web/types";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
-const EMPTY: Overview = {
+const EMPTY: Overview & { unsent: Unsent } = {
+  unsent: { count: 0, conflicts: [] },
   records: [],
   links: {},
   facets: { met: [], tag: [], relationship: [], employer: [], city: [], hasCustom: [] },
@@ -57,6 +58,7 @@ export function useCount(filters: Filters) {
 }
 
 export interface Vault extends Overview {
+  unsent: Unsent;
   people: Map<string, Contact>;
   /** Contacts matching the filters, or everyone. */
   results: Contact[];
@@ -86,7 +88,7 @@ export function useVault(filters: Filters): Vault {
   // biome-ignore lint/correctness/useExhaustiveDependencies: a new version asks for a new read
   const readOverview = useCallback(
     async (signal: AbortSignal) => {
-      const overview = await contacts.overview();
+      const overview = { ...(await contacts.overview()), unsent: await keys.unsent() };
       if (!signal.aborted) setSaved(new Map());
       return overview;
     },

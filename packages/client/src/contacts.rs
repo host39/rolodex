@@ -18,6 +18,7 @@ use crate::state::{Client, State};
 
 /// A contact with its id and revision.
 #[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ContactView {
     pub id: Uuid,
     pub revision: i64,
@@ -27,6 +28,9 @@ pub struct ContactView {
     pub photo: Option<Uuid>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub upcoming: Option<Vec<Occurrence>>,
+    /// The server does not have the latest change yet.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub is_waiting: bool,
 }
 
 impl ContactView {
@@ -41,6 +45,7 @@ impl ContactView {
                 .map(|photo| photo.preview.unwrap_or(photo.id)),
             data: entry.contact.clone(),
             upcoming: None,
+            is_waiting: false,
         }
     }
 
@@ -85,7 +90,7 @@ pub struct ProposalReview {
     pub changes: Changes,
 }
 
-fn to_fields(contact: &Contact) -> Outcome<Map<String, Value>> {
+pub(crate) fn to_fields(contact: &Contact) -> Outcome<Map<String, Value>> {
     match serde_json::to_value(contact) {
         Ok(Value::Object(fields)) => Ok(fields),
         _ => Err(ClientError::NotUnderstood),
@@ -95,7 +100,9 @@ fn to_fields(contact: &Contact) -> Outcome<Map<String, Value>> {
 impl State {
     fn read(&self, id: Uuid) -> Outcome<ContactView> {
         self.key()?;
-        Ok(ContactView::new(id, self.book.get(id)?))
+        let mut view = ContactView::new(id, self.book.get(id)?);
+        view.is_waiting = self.waiting.contains_key(&id);
+        Ok(view)
     }
 }
 
