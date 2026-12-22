@@ -60,7 +60,7 @@ async fn serve(context: ApiContext) -> Result<(), BoxError> {
     Ok(())
 }
 
-/// Resolves on Ctrl+C or SIGTERM so in-flight requests can finish.
+/// Resolves on Ctrl+C or SIGTERM so open requests get time to finish.
 async fn shutdown() {
     let interrupt = async {
         let _ = tokio::signal::ctrl_c().await;

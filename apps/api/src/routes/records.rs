@@ -9,7 +9,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::{Json, Router};
 use rolodex_core::{DomainError, ExpectedRevision, RecordVersion};
-use rolodex_middleware::{Bearer, HttpError, PathParams, QueryParams, auth};
+use rolodex_middleware::{Bearer, HttpError, PathParams, QueryParams, auth, method_not_allowed};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -45,6 +45,8 @@ pub fn router(bearer: Bearer) -> Router<AppState> {
     Router::new()
         .route("/v1/records", get(list))
         .route("/v1/records/{id}", get(read).put(write).delete(remove))
+        // Before the guard, so a wrong method without the token still answers 401.
+        .method_not_allowed_fallback(method_not_allowed)
         .layer(DefaultBodyLimit::max(BODY_LIMIT))
         .route_layer(from_fn_with_state(bearer, auth))
 }
@@ -315,6 +317,11 @@ mod tests {
         let response = send(app(), request).await;
         assert_error(&response, StatusCode::UNAUTHORIZED, "UNAUTHORIZED");
         let allowed = call(&app(), "POST", "/v1/records", &[], Body::empty()).await;
-        assert_eq!(allowed.status, StatusCode::METHOD_NOT_ALLOWED);
+        assert_error(
+            &allowed,
+            StatusCode::METHOD_NOT_ALLOWED,
+            "METHOD_NOT_ALLOWED",
+        );
+        assert_eq!(allowed.headers[header::ALLOW], "GET,HEAD");
     }
 }

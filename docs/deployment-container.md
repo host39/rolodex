@@ -15,6 +15,8 @@ Keep the database port private. For access from another machine, put a TLS rever
 
 The server closes a connection that has not sent its request headers within 10 seconds, holds at most 1,024 connections at once, and answers `408` when a request, including reading its body, takes longer than 30 seconds. It serves at most 8 record requests at once and answers `429` beyond that.
 
+On `SIGTERM` it stops accepting connections, gives open requests 8 seconds to finish, drops the rest and closes the database pool. `docker stop` kills a container after 10 seconds, so raise its `--time` together with `Limits::shutdown` in `apps/api/src/helpers/serve.rs`.
+
 The `rolodex_vault` volume holds the vault. Back it up, and back up the client key separately.
 
 ## Migrations
