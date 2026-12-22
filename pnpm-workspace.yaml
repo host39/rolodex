@@ -1,5 +1,6 @@
 packages:
   - apps/apk
+  - apps/dap
   - apps/web
 
 catalog:

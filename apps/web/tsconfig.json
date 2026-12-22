@@ -1,6 +1,11 @@
 {
   "compilerOptions": {
-    "paths": { "@web/*": ["./src/*"], "@tests/*": ["./tests/*"], "@android/*": ["./android/*"] },
+    "paths": {
+      "@web/*": ["./src/*"],
+      "@tests/*": ["./tests/*"],
+      "@android/*": ["./android/*"],
+      "@linux/*": ["./linux/*"]
+    },
     "lib": ["DOM", "DOM.Iterable", "ES2023"],
     "jsx": "react-jsx",
     "target": "ES2022",
@@ -23,7 +28,9 @@
     "src",
     "tests",
     "android",
+    "linux",
     "playwright.android.config.ts",
+    "playwright.linux.config.ts",
     "rsbuild.config.ts",
     "playwright.config.ts"
   ]

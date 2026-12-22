@@ -4,8 +4,9 @@ use std::collections::{BTreeMap, HashMap};
 
 use jiff::civil::Date;
 use rolodex_domain::{
-    Changes, Connection, Contact, Duplicate, Entry, Facets, Filters, Occurrence, PAIRS,
-    caller_name, connect, duplicates, facets, merge, plan_merge, read_proposal, upcoming_dates,
+    Changes, Connection, Contact, Duplicate, Entry, Facets, Filters, Occurrence, PAIRS, Question,
+    Shared, answer, caller_name, connect, duplicates, facets, merge, plan_merge, read_proposal,
+    upcoming_dates,
 };
 use serde::Serialize;
 use serde_json::{Map, Value};
@@ -213,6 +214,18 @@ impl<D: Device> Client<D> {
         let writes = merge(&self.state.borrow().book, primary, secondary, today)?;
         self.store(writes).await?;
         self.read_contact(primary.0)
+    }
+
+    /// Answers an assistant with what the person shares. Only while this device is unlocked.
+    pub fn answer_assistant(
+        &self,
+        shared: &Shared,
+        question: &Question,
+        today: Date,
+    ) -> Outcome<Value> {
+        let state = self.state.borrow();
+        state.key()?;
+        Ok(answer(&state.book, shared, question, today)?)
     }
 
     pub fn review_proposal(&self, text: &str, today: Date) -> Outcome<ProposalReview> {

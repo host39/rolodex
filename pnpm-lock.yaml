@@ -42,6 +42,12 @@ importers:
         specifier: ^2.13.0
         version: 2.13.1
 
+  apps/dap:
+    devDependencies:
+      '@tauri-apps/cli':
+        specifier: ^2.13.0
+        version: 2.13.1
+
   apps/web:
     dependencies:
       '@fontsource-variable/inter':

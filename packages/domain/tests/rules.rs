@@ -5,9 +5,9 @@ use std::collections::HashMap;
 use jiff::ToSpan;
 use jiff::civil::{Date, date};
 use rolodex_domain::{
-    Book, Changes, Contact, ContactError, Entry, Filters, Link, MergePlan, Selection, StoredFile,
-    Write, caller_name, connect, duplicates, export_contact, facets, merge, parse_import,
-    plan_merge, select, upcoming_dates,
+    Book, Changes, Contact, ContactError, Entry, Filters, Link, MergePlan, Question, Selection,
+    Shared, StoredFile, Write, answer, caller_name, connect, duplicates, export_contact, facets,
+    merge, parse_import, plan_merge, read_proposal, select, upcoming_dates,
 };
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -594,4 +594,69 @@ fn the_phone_gets_only_who_calls() {
         }
         assert_eq!(caller_name(&contact(other)), None);
     }
+}
+
+#[test]
+fn an_assistant_sees_only_what_is_shared() {
+    let mut book = Book::default();
+    let bob = json!({ "name": "Bob", "work": "Designer" });
+    let mut alice = alice();
+    for field in ["photos", "attachments"] {
+        alice.as_object_mut().unwrap().remove(field);
+    }
+    for (number, person) in [(1, alice), (2, bob)] {
+        let write = book.create(id(number), fields(person)).unwrap();
+        store(&mut book, [write]);
+    }
+    let shared = |contacts: &[u128], fields: &[&str]| Shared {
+        contacts: contacts.iter().copied().map(id).collect(),
+        fields: fields.iter().map(ToString::to_string).collect(),
+    };
+    let ask = |book: &Book, shared: &Shared, question: Value| {
+        let question: Question = serde_json::from_value(question).unwrap();
+        answer(book, shared, &question, TODAY)
+    };
+    let search = |query: &str| json!({ "tool": "search", "arguments": { "query": query } });
+    let lookup = |number| json!({ "tool": "lookup", "arguments": { "id": id(number) } });
+    let propose = |changes: Value| {
+        let arguments = json!({ "id": id(1), "revision": 1, "changes": changes });
+        json!({ "tool": "propose", "arguments": arguments })
+    };
+    let nobody = json!({ "matches": [] });
+
+    let some = shared(&[1], &["name", "work", "custom"]);
+    let found = ask(&book, &some, search("")).unwrap();
+    let expected = json!({ "matches": [{ "id": id(1), "revision": 1, "name": "Alice" }] });
+    assert_eq!(found, expected);
+    assert_eq!(
+        ask(&book, &some, search("oslo designer")).unwrap(),
+        expected
+    );
+    // Neither an answer nor a match tells about what is not shared.
+    for hidden in ["garden", "Station", "Dee", "0101", "Bob"] {
+        assert_eq!(ask(&book, &some, search(hidden)).unwrap(), nobody);
+    }
+    let found = ask(&book, &some, lookup(1)).unwrap();
+    let custom = json!({ "City": "Oslo", "Gift Ideas": "Puzzle" });
+    let expected = json!({ "name": "Alice", "work": "Designer", "custom": custom });
+    assert_eq!(found["fields"], expected);
+    let missing = Err(ContactError::Missing);
+    assert_eq!(ask(&book, &some, lookup(2)), missing);
+    assert_eq!(ask(&book, &Shared::default(), lookup(1)), missing);
+    for field in ["notes", "relationships", "photos", "attachments", "starred"] {
+        assert!(ask(&book, &shared(&[1], &[field]), lookup(1)).is_err());
+    }
+
+    // A suggestion changes nothing, and the review accepts it.
+    let suggestion = ask(&book, &some, propose(json!({ "work": "Painter" }))).unwrap();
+    assert!(read_proposal(&suggestion.to_string()).is_ok());
+    assert_eq!(book.get(id(1)).unwrap().revision, 1);
+    assert!(ask(&book, &some, propose(json!({ "employer": "Example" }))).is_err());
+    assert!(ask(&book, &some, propose(json!({ "name": "" }))).is_err());
+
+    let archived = fields(json!({ "archived": true }));
+    let write = book.update(id(1), 1, archived, TODAY).unwrap();
+    store(&mut book, [write]);
+    assert_eq!(ask(&book, &some, lookup(1)), missing);
+    assert_eq!(ask(&book, &some, search("")).unwrap(), nobody);
 }

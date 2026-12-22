@@ -7,12 +7,14 @@ on:
   pull_request:
     paths: &paths
       - "apps/apk/**"
+      - "apps/dap/**"
       - "apps/web/**"
       - "packages/client/**"
       - "packages/domain/**"
       - "packages/native/**"
       - "packages/wasm/**"
       - "scripts/android-emulator.sh"
+      - "scripts/linux-desktop.sh"
       - ".github/workflows/apps.yml"
   push:
     branches: ["main"]
@@ -54,6 +56,105 @@ jobs:
 
       - name: Format, lint and test
         run: make native-check
+
+  linux:
+    name: Linux
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      CARGO_TERM_COLOR: always
+    services:
+      postgres:
+        image: postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
+        env:
+          POSTGRES_DB: rolodex
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d rolodex"
+          --health-interval 2s
+          --health-retries 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install system libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libwebkit2gtk-4.1-dev webkit2gtk-driver xvfb dbus gnome-keyring xdotool
+
+      - name: Setup Rust
+        run: rustup toolchain install stable --profile minimal --no-self-update --target wasm32-unknown-unknown
+
+      - name: Cache Cargo
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: linux
+          workspaces: |
+            . -> target
+            packages/native -> target
+
+      - name: Read the wasm-bindgen version
+        id: bindgen
+        run: echo "version=$(sed -n 's/^wasm-bindgen = "=\(.*\)"/\1/p' Cargo.toml)" >> "$GITHUB_OUTPUT"
+
+      - name: Install wasm-bindgen
+        uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
+        with:
+          tool: wasm-bindgen-cli@${{ steps.bindgen.outputs.version }}
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build the package
+        run: make deb
+
+      - name: Upload the package
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: rolodex-deb
+          path: packages/native/target/release/bundle/deb/*.deb
+          retention-days: 7
+
+      - name: Build the server and install a browser
+        run: |
+          cargo build --locked -p rolodex-api
+          pnpm --filter @rolodex/web exec playwright install --with-deps chromium
+
+      - name: Use the app
+        timeout-minutes: 10
+        env:
+          ROLODEX_APP: ${{ github.workspace }}/packages/native/target/release/rolodex
+          ROLODEX_SCREENSHOTS: ${{ runner.temp }}/screenshots
+        run: bash scripts/linux-desktop.sh pnpm --filter @rolodex/web test:linux
+
+      - name: Test the password store
+        run: >-
+          bash scripts/linux-desktop.sh
+          cargo test --manifest-path packages/native/Cargo.toml -p rolodex-native -- --ignored
+
+      - name: Upload the screenshots
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: linux-screenshots
+          path: ${{ runner.temp }}/screenshots
+          retention-days: 7
+          if-no-files-found: ignore
 
   android:
     name: Android

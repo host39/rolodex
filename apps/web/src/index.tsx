@@ -2,6 +2,7 @@ import "@fontsource-variable/inter";
 import "@fontsource-variable/outfit";
 import "@web/styles/index.css";
 import { account, codeOf, keys, LOCKED, SIGNED_OUT } from "@web/api";
+import { assistant } from "@web/assistant";
 import { AppLoading } from "@web/components/AppLoading";
 import { ChooseServer, Enroll, SignIn } from "@web/pages/SignIn";
 import { Reopen, StartEncryption, Unlock } from "@web/pages/Unlock";
@@ -9,7 +10,7 @@ import { Unreachable } from "@web/pages/Unreachable";
 import { Workspace } from "@web/pages/Workspace";
 import { phonebook } from "@web/phonebook";
 import { usePreferences } from "@web/preferences";
-import { inApp, paintBars, secretStore, server } from "@web/shell";
+import { inApp, onAndroid, paintBars, secretStore, server } from "@web/shell";
 import type { Access, Welcome } from "@web/types";
 import { message } from "@web/vault";
 import { StrictMode, useCallback, useEffect, useState } from "react";
@@ -143,10 +144,13 @@ function App() {
   }, [greet, signedIn]);
   const lock = useCallback(async () => {
     await keys.lock();
+    // Nothing asks for the person when a computer opens again, so there locking forgets the key.
+    if (!onAndroid) await secretStore.forget();
     setStage(locked());
   }, []);
   const signOut = useCallback(async () => {
     await account.signOut();
+    assistant.clear();
     await phonebook.clear();
     await greet();
   }, [greet]);
@@ -160,6 +164,7 @@ function App() {
     const ask = () => setStage((stage) => (stage.name === "unlocked" ? { name: "locked" } : stage));
     const signedOut = () => {
       keys.lock();
+      assistant.clear();
       phonebook.clear();
       greet("Your Session Has Ended. Sign In Again.");
     };

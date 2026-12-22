@@ -2,7 +2,7 @@
 resolver = "3"
 members = ["apps/api", "packages/*"]
 # The installed apps have a workspace of their own (`packages/native`).
-exclude = ["apps/apk", "packages/native"]
+exclude = ["apps/apk", "apps/dap", "packages/native"]
 
 [workspace.package]
 version = "0.0.0"
