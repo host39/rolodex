@@ -34,7 +34,7 @@ RSAuth describes [every `AUTH_` setting](https://github.com/atb00ker/rsauth/blob
 | Variable | Default | Description |
 | --- | --- | --- |
 | `AUTH_OPAQUE_SETUP`, `AUTH_ENCRYPTION_KEY` | none | Written by `server secrets`, once. With another setup nobody can sign in with a password anymore |
-| `AUTH_SETUP_TOKEN` | none | Needed for the first account, which becomes the administrator |
+| `AUTH_SETUP_TOKEN` | none | Needed for the first account, which becomes the administrator. The sample's value is refused outside `local` |
 | `AUTH_METHODS` | `password` | The web app signs in with a password and needs `password` here |
 | `AUTH_REGISTRATION` | `off` | Who may create further accounts: `off`, `pending` (an administrator approves) or `open` |
 | `AUTH_TRUSTED_PROXIES` | none | The address of the reverse proxy, so that limits for failed sign-ins count each client |
