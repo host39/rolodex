@@ -1,4 +1,4 @@
-import { inApp, send } from "@web/shell";
+import { inApp, send, server } from "@web/shell";
 import type { Host } from "#wasm/rolodex.js";
 
 const KEY_HEADER = "x-key-id";
@@ -43,6 +43,9 @@ async function transact<Result>(
     transaction.onabort = () => reject(transaction.error ?? Error("Cannot Store in This Browser"));
   });
 }
+
+/** Not under the id of an account, because the server says which one that is. */
+const epochKey = (username: string) => `epoch ${server.get()} ${username}`;
 
 const all = (user: string) => IDBKeyRange.bound([user], [user, []]);
 
@@ -100,6 +103,16 @@ export const browser: Host = {
     };
   },
   loadMeta: (user) => transact("readonly", (store) => store("accounts").get(user)),
+  loadEpoch: (username) =>
+    transact("readonly", (store) => store("accounts").get(epochKey(username))),
+  async saveEpoch(username, epoch) {
+    const key = epochKey(username);
+    await transact("readwrite", (store) => {
+      if (epoch === undefined) store("accounts").delete(key);
+      else store("accounts").put(epoch, key);
+      return undefined;
+    });
+  },
   async loadRecords(user) {
     const records = await transact("readonly", (store) => store("records").getAll(all(user)));
     return JSON.stringify(records ?? []);

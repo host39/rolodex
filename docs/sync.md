@@ -10,12 +10,22 @@ Contacts, photos and files are encrypted on the device before they leave it, for
 | --- | --- |
 | Memory of an unlocked device | The key and the open contacts |
 | Secret store of the system, only for an installed app | The key and the session. [Android](../apps/apk/README.md#what-stays-on-the-phone) asks for a fingerprint or the screen lock each time, [Linux](../apps/dap/README.md#what-stays-on-the-computer) forgets the key when Rolodex locks |
-| Storage of the device | Encrypted contacts and small copies of photos, their ids, revisions and sizes, and the user name |
+| Storage of the device | Encrypted contacts and small copies of photos, their ids, revisions and sizes, and the user name. After signing out, only which key the account had |
 | The phone's own contacts | Name, numbers and one photo of the people with Phone Sync on, for [caller names](../apps/apk/README.md#caller-names) |
 | An assistant, and the company behind it | The fields and contacts that the person chose in the [Linux app](../apps/dap/README.md#assistant). Never notes, relationships, photos or files |
 | Server | Encrypted contacts and files, their ids, revisions, sizes and times, which files belong to which contact, and the account: user name, sessions, and the key locked by each way to unlock |
 
-The server cannot see a name, a number, a file name, a tag, a search or who is linked to whom. It can count contacts and guess from sizes and times. A server that is not honest can also hide contacts, or answer with an older copy to a device that has never seen the newer one. It cannot read or change them.
+The server cannot see a name, a number, a file name, a tag, a search or who is linked to whom. It can count contacts and guess from sizes and times. It cannot read or change contacts.
+
+A device does not believe everything that the server says.
+
+| The server | The device |
+| --- | --- |
+| Has an older key for the account than before, or none | Stops, also after signing out and in again. It remembers this by the name that the person types. The person can go on when they know why, for example after the account was made again |
+| Has an older copy of a contact | Keeps its own and sends it again. Every edit is numbered inside the encryption |
+| Has something that a replaced key encrypted, after everything got the new key | Does not open it |
+
+A server that is not honest can still delete contacts or hide changes, bring back a deleted contact, and give older copies or keys to a device that never saw the newer ones. While a new key is on its way to everything, what the old key encrypted still counts.
 
 **A page is only as trustworthy as the server that delivers it.** Whoever controls the server can change the web app so that it gives away the key at the next unlock. Installed apps do not have this limit.
 
@@ -49,7 +59,7 @@ These answers have a meaning for a device.
 | Code | What the device does |
 | --- | --- |
 | `RECORD_CHANGED` | Reads the changes. Where both devices changed the same contact, it waits for the person. Nothing is overwritten |
-| `CURSOR_UNKNOWN` | Reads everything again, because the server was restored from a backup |
+| `CURSOR_UNKNOWN` | Reads everything again, because the server was restored from a backup, and sends the contacts that the server lost |
 | `ENCRYPTION_KEY_REPLACED` | Asks to unlock with the new key |
 
 ## Without a Connection
@@ -61,6 +71,7 @@ A change that cannot reach the server is encrypted and kept on the device. It wa
 Another device may have changed the same contact in the meantime. If both sides hold the same, nothing happens. Otherwise the contact is listed under **Review**, field by field, and the person decides. No clock decides, and nothing is overwritten before that.
 
 - A contact that another device deleted and the person keeps becomes a new contact. Its files that are not on this device are gone.
+- When a restored server lost files, the device sends the ones that it has, which are small copies of photos most of the time. The others leave their contacts.
 - Signing out deletes the copy with everything that waits, so the app says how many changes would be lost.
 
 ## Limits

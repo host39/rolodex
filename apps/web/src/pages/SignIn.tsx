@@ -1,4 +1,4 @@
-import { account } from "@web/api";
+import { account, codeOf } from "@web/api";
 import { Gate, Input, useStep } from "@web/components/Form";
 import { server } from "@web/shell";
 import type { Welcome } from "@web/types";
@@ -59,13 +59,24 @@ export function SignIn({
   const [password, setPassword] = useState("");
   const [again, setAgain] = useState("");
   const [setupToken, setSetupToken] = useState("");
+  const [distrusted, setDistrusted] = useState(false);
   const { busy, error, run } = useStep();
   const submit = () =>
     run(async () => {
+      setDistrusted(false);
       if (creating) {
         check(password, again);
         await account.signUp(username.trim(), password, setupToken.trim() || undefined);
       } else await account.signIn(username.trim(), password);
+      await signedIn().catch((reason) => {
+        setDistrusted(codeOf(reason) === "UNTRUSTED");
+        throw reason;
+      });
+    });
+  const trustAgain = () =>
+    run(async () => {
+      await account.trustAgain(username);
+      setDistrusted(false);
       await signedIn();
     });
   const anotherServer = chooseServer && (
@@ -144,6 +155,11 @@ export function SignIn({
       {...{ busy, error, submit }}
       more={
         <>
+          {distrusted && (
+            <button type="button" className="button quiet" onClick={trustAgain}>
+              I Know Why the Key Is Gone or Older. Continue.
+            </button>
+          )}
           {welcome.registration !== "off" && (
             <button type="button" className="button quiet" onClick={() => setCreating(true)}>
               Create an Account

@@ -132,7 +132,7 @@ impl<D: Device> Client<D> {
                 }),
             )
             .await?;
-        Ok(to_session(signed_in, &proof.export_key))
+        to_session(username, signed_in, &proof.export_key)
     }
 
     pub async fn sign_in(&self, username: &str, password: &str) -> Outcome<Session> {
@@ -145,6 +145,9 @@ impl<D: Device> Client<D> {
     pub(crate) async fn renew_session(&self, password: &str) -> Outcome<Session> {
         let old = self.state.borrow().session()?;
         let session = self.prove(&old.username, password).await?;
+        if session.user_id != old.user_id {
+            return Err(ClientError::NotUnderstood);
+        }
         // One session too many is no reason to fail.
         let _ = self.end_session().await;
         self.state.borrow_mut().session = Some(session.clone());
@@ -179,7 +182,10 @@ impl<D: Device> Client<D> {
         let signed_in = self
             .post("/api/auth/opaque/register/finish", false, &body)
             .await?;
-        Ok(self.enter(to_session(signed_in, &registered.export_key)))
+        let session = to_session(username, signed_in, &registered.export_key)?;
+        // An earlier account of this name is gone.
+        self.device.save_epoch(&to_name(username), None).await?;
+        Ok(self.enter(session))
     }
 
     /// Sets the password of an account with the enrollment that an administrator handed out, for a
@@ -258,6 +264,14 @@ impl<D: Device> Client<D> {
         session
     }
 
+    /// Believes the server about the key of an account, although this device saw a newer one. For a
+    /// person who knows why, for example because the account was made again.
+    pub async fn forget_epoch(&self, username: &str) -> Outcome<()> {
+        self.device.save_epoch(&to_name(username), None).await?;
+        self.state.borrow_mut().epoch = 0;
+        Ok(())
+    }
+
     async fn end_session(&self) -> Outcome<()> {
         self.request(Method::Post, "/api/auth/logout", true, None, Vec::new())
             .await
@@ -274,12 +288,26 @@ impl<D: Device> Client<D> {
     }
 }
 
-fn to_session(SignedIn { token, user }: SignedIn, export_key: &[u8]) -> Session {
-    Session {
+/// Names that only differ in this are the same to the server.
+pub(crate) fn to_name(username: &str) -> String {
+    username.trim().to_lowercase()
+}
+
+/// What a device knows about the key of an account goes by the name that the person typed, so the
+/// server cannot answer with another one.
+fn to_session(
+    username: &str,
+    SignedIn { token, user }: SignedIn,
+    export_key: &[u8],
+) -> Outcome<Session> {
+    if to_name(&user.username) != to_name(username) {
+        return Err(ClientError::NotUnderstood);
+    }
+    Ok(Session {
         token,
         user_id: user.id,
         username: user.username,
         is_administrator: user.role == "administrator",
         export_key: Some(export_key.to_vec()),
-    }
+    })
 }

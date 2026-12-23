@@ -18,6 +18,9 @@ export interface Host {
     body: Uint8Array
   ): Promise<{ status: number; kid?: string; body: Uint8Array }>;
   loadMeta(user: string): Promise<string | undefined>;
+  /** What was kept for a name at this server. `forget` leaves it. */
+  loadEpoch(username: string): Promise<number | undefined>;
+  saveEpoch(username: string, epoch: number | undefined): Promise<void>;
   /** A JSON list. */
   loadRecords(user: string): Promise<string>;
   /** With `anew`, everything that was kept before goes first. */
@@ -51,6 +54,10 @@ extern "C" {
     ) -> Result<HostAnswer, JsValue>;
     #[wasm_bindgen(method, catch, js_name = loadMeta)]
     async fn load_meta(this: &Host, user: &str) -> Result<JsValue, JsValue>;
+    #[wasm_bindgen(method, catch, js_name = loadEpoch)]
+    async fn load_epoch(this: &Host, username: &str) -> Result<JsValue, JsValue>;
+    #[wasm_bindgen(method, catch, js_name = saveEpoch)]
+    async fn save_epoch(this: &Host, username: &str, epoch: Option<f64>) -> Result<(), JsValue>;
     #[wasm_bindgen(method, catch, js_name = loadRecords)]
     async fn load_records(this: &Host, user: &str) -> Result<JsValue, JsValue>;
     #[wasm_bindgen(method, catch)]
@@ -148,6 +155,16 @@ impl Device for Browser {
     async fn load_meta(&self, user_id: Uuid) -> Result<Option<Meta>, DeviceError> {
         let meta = self.0.load_meta(&user_id.to_string()).await;
         read(&meta.map_err(fail)?)
+    }
+
+    async fn load_epoch(&self, username: &str) -> Result<Option<i64>, DeviceError> {
+        let epoch = self.0.load_epoch(username).await.map_err(fail)?;
+        Ok(epoch.as_f64().map(|epoch| epoch as i64))
+    }
+
+    async fn save_epoch(&self, username: &str, epoch: Option<i64>) -> Result<(), DeviceError> {
+        let epoch = epoch.map(|epoch| epoch as f64);
+        self.0.save_epoch(username, epoch).await.map_err(fail)
     }
 
     async fn load_records(&self, user_id: Uuid) -> Result<Vec<RecordState>, DeviceError> {

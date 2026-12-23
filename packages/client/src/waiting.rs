@@ -15,7 +15,7 @@ use crate::device::Device;
 use crate::error::{ClientError, Outcome};
 use crate::files::random_id;
 use crate::state::{Client, State};
-use crate::sync::{open, seal};
+use crate::sync::{Version, open, to_write};
 
 /// How often sending starts again because another device was faster.
 const ATTEMPTS: u32 = 3;
@@ -26,14 +26,17 @@ const BATCH: usize = 16 * 1024 * 1024;
 pub(crate) struct Waiting {
     /// The revision that it replaces.
     pub revision: i64,
-    /// The contact before the change, if the device still knows it.
-    base: Option<Contact>,
+    /// The edit that it replaces. The change itself is the next one.
+    known: i64,
+    /// Nobody changed the contact here. It waits because the server may have lost it.
+    is_copy: bool,
     /// What another device made of it meanwhile.
     theirs: Option<Theirs>,
 }
 
 struct Theirs {
     revision: i64,
+    edit: i64,
     contact: Option<Contact>,
 }
 
@@ -64,11 +67,28 @@ pub(crate) enum Meeting {
 }
 
 impl Waiting {
-    fn new(revision: i64) -> Self {
+    fn new(revision: i64, known: i64) -> Self {
         Self {
             revision,
-            base: None,
+            known,
+            is_copy: false,
             theirs: None,
+        }
+    }
+
+    /// The contact is not the same any more as when it began to wait.
+    fn become_change(&mut self) {
+        if self.is_copy {
+            self.is_copy = false;
+            self.known += 1;
+        }
+    }
+
+    /// `edit` is the one that this device has.
+    fn copy(revision: i64, edit: i64) -> Self {
+        Self {
+            is_copy: true,
+            ..Self::new(revision, edit - 1)
         }
     }
 }
@@ -83,16 +103,18 @@ impl State {
     pub fn meet(
         &mut self,
         record: &RecordState,
-        contact: Option<&Contact>,
+        version: Option<&Version>,
         changed: &mut BTreeSet<Uuid>,
     ) -> Meeting {
+        let contact = version.map(|version| &version.contact);
+        let edit = version.map(|version| version.edit).unwrap_or_default();
         let is_same = self.mine(record.id) == contact;
         let Some(waiting) = self.waiting.get_mut(&record.id) else {
             return Meeting::Take;
         };
         if record.revision <= waiting.revision {
             if record.revision == waiting.revision {
-                waiting.base = contact.cloned();
+                waiting.known = waiting.known.max(edit);
             }
             return Meeting::Keep;
         }
@@ -101,22 +123,49 @@ impl State {
             return Meeting::Keep;
         }
         changed.insert(record.id);
-        if is_same {
+        let is_newer = version.is_none() || edit > waiting.known + 1;
+        if is_same || (waiting.is_copy && is_newer) {
             self.waiting.remove(&record.id);
             return Meeting::Take;
         }
-        // Another device encrypted it again and changed nothing.
-        if contact.is_some() && waiting.base.as_ref() == contact {
+        // Another device encrypted it again and changed nothing, or this is an older copy.
+        if contact.is_some() && edit <= waiting.known {
             waiting.theirs = None;
             self.rebase(record.id, record.revision);
             return Meeting::Keep;
         }
         waiting.theirs = Some(Theirs {
             revision: record.revision,
+            edit,
             contact: contact.cloned(),
         });
         self.changes += 1;
         Meeting::Keep
+    }
+
+    /// Keeps the contact as it is here when the server comes with an older copy, for example after
+    /// a backup was restored. It goes back to the server like a change.
+    pub fn rescue(&mut self, record: &RecordState, version: &Version) -> bool {
+        let edit = self.edit(record.id);
+        if version.edit > edit
+            || self
+                .mine(record.id)
+                .is_none_or(|one| *one == version.contact)
+        {
+            return false;
+        }
+        let mut waiting = Waiting::copy(record.revision, edit);
+        // Two devices went on from the same backup.
+        if version.edit == edit {
+            waiting.theirs = Some(Theirs {
+                revision: record.revision,
+                edit,
+                contact: Some(version.contact.clone()),
+            });
+        }
+        self.waiting.insert(record.id, waiting);
+        self.rebase(record.id, record.revision);
+        true
     }
 
     /// Lets a change replace another revision than before.
@@ -130,26 +179,21 @@ impl State {
         self.changes += 1;
     }
 
-    /// The server lost its history. What waits becomes new, unless the server still has something.
+    /// The server lost its history. Every contact waits, until the server turns out to have it.
     pub fn restart(&mut self) -> BTreeSet<Uuid> {
-        let ids: BTreeSet<Uuid> = self.waiting.keys().copied().collect();
-        let kept: Vec<_> = ids
-            .iter()
-            .filter_map(|id| Some((*id, self.mine(*id)?.clone())))
-            .collect();
-        self.book = rolodex_domain::Book::default();
-        for (id, contact) in kept {
-            self.book.insert(
-                id,
-                Entry {
-                    revision: 0,
-                    contact,
-                },
-            );
-        }
         for waiting in self.waiting.values_mut() {
-            *waiting = Waiting::new(0);
+            waiting.revision = 0;
+            waiting.theirs = None;
         }
+        let ids: Vec<Uuid> = self.book.entries().map(|(id, _)| id).collect();
+        for id in ids {
+            let edit = self.edit(id);
+            self.waiting
+                .entry(id)
+                .or_insert_with(|| Waiting::copy(0, edit));
+            self.rebase(id, 0);
+        }
+        let ids = self.waiting.keys().copied().collect();
         self.unreadable.clear();
         self.cursor = None;
         self.changes += 1;
@@ -164,7 +208,8 @@ impl State {
         let ready = self.waiting.iter().filter(|(_, one)| one.theirs.is_none());
         for (id, waiting) in ready.take(MAX_WRITES) {
             let contact = self.mine(*id).cloned();
-            let write = to_write(&keys, *id, waiting.revision, contact.as_ref())?;
+            let edit = waiting.known + 1;
+            let write = to_write(&keys, *id, waiting.revision, edit, contact.as_ref())?;
             length += write.body.as_ref().map_or(0, |body| body.sealed.len());
             if length > BATCH && !batch.is_empty() {
                 break;
@@ -194,20 +239,6 @@ impl State {
     }
 }
 
-pub(crate) fn to_write(
-    keys: &rsauth::vault::Keys,
-    id: Uuid,
-    revision: i64,
-    contact: Option<&Contact>,
-) -> Outcome<RecordWrite> {
-    Ok(RecordWrite {
-        id,
-        revision,
-        body: contact.map(|contact| seal(keys, id, contact)).transpose()?,
-        files: contact.map(Contact::file_ids).unwrap_or_default(),
-    })
-}
-
 impl<D: Device> Client<D> {
     /// Changes that this device still has to send, and those that need a decision.
     pub fn read_unsent(&self) -> Outcome<Unsent> {
@@ -231,9 +262,12 @@ impl<D: Device> Client<D> {
             id, revision, body, ..
         } in kept
         {
-            let contact = body.as_ref().and_then(|body| open(&state.keys, id, body));
-            match contact {
-                Some(contact) => state.book.insert(id, Entry { revision, contact }),
+            let version = body.as_ref().and_then(|body| open(&state.keys, id, body));
+            let known = version.as_ref().map_or(0, |version| version.edit - 1);
+            match version {
+                Some(Version { contact, .. }) => {
+                    state.book.insert(id, Entry { revision, contact });
+                }
                 // It stays on the device, for when its key is there.
                 None if body.is_some() => {
                     state.unreadable.insert(id);
@@ -241,7 +275,7 @@ impl<D: Device> Client<D> {
                 }
                 None => state.book.remove(id),
             }
-            state.waiting.insert(id, Waiting::new(revision));
+            state.waiting.insert(id, Waiting::new(revision, known));
         }
         Ok(())
     }
@@ -260,7 +294,8 @@ impl<D: Device> Client<D> {
             for id in ids {
                 match state.waiting.get(id) {
                     Some(one) => {
-                        kept.push(to_write(&keys, *id, one.revision, state.mine(*id))?);
+                        let edit = one.known + 1;
+                        kept.push(to_write(&keys, *id, one.revision, edit, state.mine(*id))?);
                     }
                     None => settled.push(*id),
                 }
@@ -287,7 +322,7 @@ impl<D: Device> Client<D> {
             } in writes
             {
                 ids.insert(id);
-                let base = state.mine(id).cloned();
+                let known = state.edit(id);
                 let is_new = revision == 0;
                 match contact {
                     Some(contact) => state.book.insert(id, Entry { revision, contact }),
@@ -300,11 +335,9 @@ impl<D: Device> Client<D> {
                         }
                     }
                 }
-                state.waiting.entry(id).or_insert(Waiting {
-                    revision,
-                    base,
-                    theirs: None,
-                });
+                let waiting = state.waiting.entry(id);
+                let waiting = waiting.or_insert(Waiting::new(revision, known));
+                waiting.become_change();
             }
             state.changes += 1;
             state.find_unused(before)
@@ -331,12 +364,19 @@ impl<D: Device> Client<D> {
                     self.pull().await?;
                     continue;
                 }
+                // A restored server lost files, too.
+                Err(error) if error.has_code("FILE_MISSING") && misses < ATTEMPTS => {
+                    misses += 1;
+                    self.find_lost_files(&writes).await?;
+                    continue;
+                }
                 Err(error) if error.has_code("ENCRYPTION_KEY_REPLACED") => {
                     self.check().await?;
                     return Err(ClientError::Locked);
                 }
                 accepted => accepted?,
             };
+            misses = 0;
             let ids: BTreeSet<Uuid> = writes.iter().map(|write| write.id).collect();
             {
                 let mut state = self.state.borrow_mut();
@@ -347,7 +387,7 @@ impl<D: Device> Client<D> {
                         // It was changed again while this was on its way.
                         state.rebase(accepted.id, accepted.revision);
                         if let Some(waiting) = state.waiting.get_mut(&accepted.id) {
-                            waiting.base = sent;
+                            waiting.known += 1;
                         }
                     }
                 }
@@ -355,6 +395,46 @@ impl<D: Device> Client<D> {
             self.keep(writes, &accepted).await?;
             self.save_waiting(&ids).await?;
         }
+    }
+
+    /// Sends the files that the server lost again if this device has them, and takes the others out
+    /// of their contacts.
+    async fn find_lost_files(&self, writes: &[RecordWrite]) -> Outcome<()> {
+        let mut ids = BTreeSet::new();
+        for write in writes {
+            let mut gone = BTreeSet::new();
+            for file in &write.files {
+                if self.is_stored(*file).await? {
+                    continue;
+                }
+                if self.is_kept(*file).await? {
+                    self.state.borrow_mut().uploads.insert(*file);
+                } else {
+                    gone.insert(*file);
+                }
+            }
+            let mut state = self.state.borrow_mut();
+            let Some(mut contact) = state.mine(write.id).filter(|_| !gone.is_empty()).cloned()
+            else {
+                continue;
+            };
+            let files = [&mut contact.photos, &mut contact.attachments];
+            for files in files {
+                files.retain(|file| !gone.contains(&file.id));
+                for file in files {
+                    file.preview = file.preview.filter(|id| !gone.contains(id));
+                }
+            }
+            let revision = write.revision;
+            state.book.insert(write.id, Entry { revision, contact });
+            state.changes += 1;
+            if let Some(waiting) = state.waiting.get_mut(&write.id) {
+                waiting.become_change();
+            }
+            ids.insert(write.id);
+        }
+        self.save_meta().await?;
+        self.save_waiting(&ids).await
     }
 
     /// Ends a conflict. Without `keep_mine`, the change of this device is dropped.
@@ -384,19 +464,22 @@ impl<D: Device> Client<D> {
                     let revision = 0;
                     let contact = mine;
                     state.book.insert(id, Entry { revision, contact });
-                    state.waiting.insert(id, Waiting::new(revision));
+                    state.waiting.insert(id, Waiting::new(revision, 0));
                     ids.insert(id);
                 }
-                (contact, _) if keep_mine => {
+                (_, _) if keep_mine => {
                     if let Some(waiting) = state.waiting.get_mut(&id) {
-                        waiting.base = contact;
+                        waiting.known = theirs.edit;
                     }
                     state.rebase(id, revision);
                 }
                 (contact, _) => {
                     state.waiting.remove(&id);
                     match contact {
-                        Some(contact) => state.book.insert(id, Entry { revision, contact }),
+                        Some(contact) => {
+                            state.edits.insert(id, theirs.edit);
+                            state.book.insert(id, Entry { revision, contact });
+                        }
                         None => state.book.remove(id),
                     }
                 }

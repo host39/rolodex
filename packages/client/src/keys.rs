@@ -9,7 +9,7 @@ use rsauth::vault::{
 };
 use serde::{Deserialize, Serialize};
 
-use crate::account::Session;
+use crate::account::{Session, to_name};
 use crate::device::{Device, Meta, Method};
 use crate::error::{ClientError, Outcome};
 use crate::state::Client;
@@ -134,13 +134,16 @@ impl<D: Device> Client<D> {
     /// Looks at the keys on the server. Everything that sends something asks this first. Without a
     /// connection, the device goes by what it knows.
     pub async fn check(&self) -> Outcome<Access> {
-        let user_id = self.user_id()?;
-        if self.state.borrow().header.is_none()
-            && let Some(meta) = self.device.load_meta(user_id).await?
-        {
+        let session = self.state.borrow().session()?;
+        if self.state.borrow().header.is_none() {
+            let meta = self.device.load_meta(session.user_id).await?;
+            let seen = self.device.load_epoch(&to_name(&session.username)).await?;
             let mut state = self.state.borrow_mut();
-            state.epoch = state.epoch.max(meta.epoch);
-            state.header = meta.header;
+            state.epoch = state.epoch.max(seen.unwrap_or_default());
+            if let Some(meta) = meta {
+                state.epoch = state.epoch.max(meta.epoch);
+                state.header = meta.header;
+            }
         }
         let header = match self.read_vault().await {
             Err(ClientError::Unreachable) if self.state.borrow().header.is_some() => {
@@ -490,9 +493,14 @@ impl<D: Device> Client<D> {
     }
 
     pub(crate) async fn save_meta(&self) -> Outcome<()> {
-        let user_id = self.user_id()?;
+        let session = self.state.borrow().session()?;
         let meta = self.meta();
-        Ok(self.device.save(user_id, &meta, &[], false).await?)
+        self.device.save(session.user_id, &meta, &[], false).await?;
+        if meta.epoch > 0 {
+            let name = to_name(&session.username);
+            self.device.save_epoch(&name, Some(meta.epoch)).await?;
+        }
+        Ok(())
     }
 
     pub(crate) fn meta(&self) -> Meta {
@@ -501,6 +509,7 @@ impl<D: Device> Client<D> {
             cursor: state.cursor.clone(),
             epoch: state.epoch,
             header: state.header.clone(),
+            settled: state.settled.clone(),
             uploads: state.uploads.clone(),
         }
     }

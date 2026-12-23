@@ -35,6 +35,7 @@ type KeptFile = (String, Vec<u8>);
 struct Machine {
     app: Router,
     meta: Rc<RefCell<Option<Meta>>>,
+    epochs: Rc<RefCell<BTreeMap<String, i64>>>,
     records: Rc<RefCell<BTreeMap<Uuid, RecordState>>>,
     waiting: Rc<RefCell<BTreeMap<Uuid, RecordWrite>>>,
     files: Rc<RefCell<BTreeMap<Uuid, KeptFile>>>,
@@ -49,6 +50,7 @@ impl Machine {
         Self {
             app: app.clone(),
             meta: Rc::default(),
+            epochs: Rc::default(),
             records: Rc::default(),
             waiting: Rc::default(),
             files: Rc::default(),
@@ -124,6 +126,19 @@ impl Device for Machine {
 
     async fn load_meta(&self, _: Uuid) -> Result<Option<Meta>, DeviceError> {
         Ok(self.meta.borrow().clone())
+    }
+
+    async fn load_epoch(&self, username: &str) -> Result<Option<i64>, DeviceError> {
+        Ok(self.epochs.borrow().get(username).copied())
+    }
+
+    async fn save_epoch(&self, username: &str, epoch: Option<i64>) -> Result<(), DeviceError> {
+        let mut epochs = self.epochs.borrow_mut();
+        match epoch {
+            Some(epoch) => epochs.insert(username.to_owned(), epoch),
+            None => epochs.remove(username),
+        };
+        Ok(())
     }
 
     async fn load_records(&self, _: Uuid) -> Result<Vec<RecordState>, DeviceError> {
@@ -760,4 +775,167 @@ async fn another_device_finishes_a_new_key(db: DbPool) {
         }
     }
     assert!(completed, "every request was interrupted");
+}
+
+/// Copies the records and the keys of the server to other tables, or back.
+async fn back_up(db: &DbPool) {
+    let copy = "CREATE TABLE old_records AS TABLE records;
+         CREATE TABLE old_vaults AS TABLE auth.vaults;
+         CREATE TABLE old_slots AS TABLE auth.vault_slots";
+    sqlx::raw_sql(copy).execute(db).await.expect("copied");
+}
+
+/// The server hands out older copies as if they were new.
+async fn replay(db: &DbPool) {
+    let replay = "UPDATE histories SET revision = revision + 1000;
+         UPDATE records AS now SET sealed = old.sealed, kid = old.kid,
+           revision = old.revision + (SELECT revision FROM histories) - 100
+         FROM old_records AS old WHERE old.id = now.id AND old.user_id = now.user_id;
+         UPDATE histories SET revision = (SELECT max(revision) FROM records)";
+    sqlx::raw_sql(replay).execute(db).await.expect("replayed");
+}
+
+#[sqlx::test(migrations = false)]
+#[ignore = "requires Postgres; see the local checks in CLAUDE.md"]
+async fn an_older_copy_of_a_contact_is_noticed(db: DbPool) {
+    migrate::prepare(&db, true).await.expect("migrated");
+    let app = app_on(db.clone()).await;
+    let (machine, phone, _) = start(&app).await;
+    let (grace, revision) = add(&phone, "Grace").await;
+    add(&phone, "Ada").await;
+    back_up(&db).await;
+    let work = |work: &str| fields(json!({ "work": work }));
+    let changed = phone.update_contact(grace, revision, work("Admiral"), TODAY);
+    changed.await.expect("saved");
+    let read = |client: &Client<Machine>| client.read_contact(grace).expect("there").data.work;
+
+    replay(&db).await;
+    phone.sync().await.expect("synced");
+    assert_eq!(read(&phone).as_deref(), Some("Admiral"));
+    let unsent = phone.read_unsent().expect("unlocked");
+    assert_eq!((unsent.count, unsent.conflicts.len()), (0, 0));
+    let (_, laptop) = join(&app).await;
+    assert_eq!(read(&laptop).as_deref(), Some("Admiral"));
+
+    // The same with a server that says that it was restored, and after a restart of the device.
+    let photo = phone.save_photo("a.png", "image/png", b"one").await;
+    let letter = vec![7; 300_000];
+    let letter = phone.save_attachment("letter.pdf", "application/pdf", &letter);
+    let files = json!({
+        "name": "Linus",
+        "photos": [photo.expect("a photo")],
+        "attachments": [letter.await.expect("a file")],
+    });
+    let linus = phone.create_contact(fields(files)).await.expect("saved").id;
+    laptop.sync().await.expect("synced");
+    let keys = phone.export_keys().expect("unlocked");
+    let session = phone.session().expect("signed in");
+    let restored = "TRUNCATE records, files CASCADE; INSERT INTO records SELECT * FROM old_records;
+         DELETE FROM records WHERE revision > 1;
+         UPDATE histories SET id = gen_random_uuid(), revision = 1";
+    sqlx::raw_sql(restored)
+        .execute(&db)
+        .await
+        .expect("restored");
+    let phone = machine.client();
+    phone.resume(session);
+    let access = phone.unlock_with_keys(&keys).await;
+    assert_eq!(access, Ok(Access::Unlocked));
+    phone.sync().await.expect("synced");
+    laptop.sync().await.expect("synced");
+    for client in [&phone, &laptop] {
+        assert_eq!(read(client).as_deref(), Some("Admiral"));
+        assert_eq!(names(client), ["Ada", "Grace", "Linus"]);
+        assert_eq!(client.read_unsent().expect("unlocked").count, 0);
+        // The file was too large to stay on a device.
+        let linus = client.read_contact(linus).expect("there").data;
+        assert_eq!((linus.photos.len(), linus.attachments.len()), (1, 0));
+    }
+}
+
+#[sqlx::test(migrations = false)]
+#[ignore = "requires Postgres; see the local checks in CLAUDE.md"]
+async fn a_replaced_key_makes_nothing_new(db: DbPool) {
+    migrate::prepare(&db, true).await.expect("migrated");
+    let app = app_on(db.clone()).await;
+    let (_, phone, _) = start(&app).await;
+    let (_, laptop) = join(&app).await;
+    let (grace, _) = add(&phone, "Grace").await;
+    let photo = phone.save_photo("a.png", "image/png", b"one").await;
+    let contact = json!({ "name": "Ada", "photos": [photo.expect("a photo")] });
+    phone.create_contact(fields(contact)).await.expect("saved");
+
+    // Whoever found a lost device makes contacts with its key, and the server hands them out.
+    let lost = Machine::new(&app).client();
+    lost.sign_in("ada", PASSWORD).await.expect("signed in");
+    lost.unlock_with_session().await.expect("unlocked");
+    let (forged, _) = add(&lost, "Forged").await;
+    let take = "CREATE TABLE forged AS SELECT * FROM records WHERE id = $1";
+    let take = take.replace("$1", &format!("'{forged}'"));
+    sqlx::raw_sql(sqlx::AssertSqlSafe(take))
+        .execute(&db)
+        .await
+        .expect("kept");
+    let hide = "DELETE FROM records WHERE id IN (SELECT id FROM forged);
+         UPDATE histories SET revision = (SELECT max(revision) FROM records)";
+    sqlx::raw_sql(hide).execute(&db).await.expect("hidden");
+
+    let next = create_recovery_key();
+    phone.replace_key(PASSWORD, &next).await.expect("replaced");
+    assert_eq!(laptop.sync().await.err(), Some(ClientError::Locked));
+    let unlocked = laptop.unlock(&Secret::Password(PASSWORD.to_owned())).await;
+    unlocked.expect("unlocked");
+    laptop.sync().await.expect("synced");
+
+    let forge = "UPDATE histories SET revision = revision + 1;
+         INSERT INTO records SELECT (r).* FROM (
+           SELECT jsonb_populate_record(NULL::records, to_jsonb(f)
+             || jsonb_build_object('revision', (SELECT revision FROM histories))) AS r
+           FROM forged AS f) AS made";
+    sqlx::raw_sql(forge).execute(&db).await.expect("forged");
+    for client in [&phone, &laptop] {
+        client.sync().await.expect("synced");
+        assert_eq!(names(client), ["Ada", "Grace"]);
+        assert!(client.read_contact(grace).is_ok());
+        assert_eq!(client.count_unreadable(), 1);
+    }
+    // Nobody encrypted it again with the new key.
+    let kids: i64 = sqlx::query_scalar("SELECT count(DISTINCT kid) FROM records")
+        .fetch_one(&db)
+        .await
+        .expect("counted");
+    assert_eq!(kids, 2);
+}
+
+#[sqlx::test(migrations = false)]
+#[ignore = "requires Postgres; see the local checks in CLAUDE.md"]
+async fn an_older_key_is_noticed_after_signing_out(db: DbPool) {
+    migrate::prepare(&db, true).await.expect("migrated");
+    let app = app_on(db.clone()).await;
+    let (_, phone, _) = start(&app).await;
+    back_up(&db).await;
+    let next = create_recovery_key();
+    phone.replace_key(PASSWORD, &next).await.expect("replaced");
+    phone.sign_out().await.expect("signed out");
+
+    // The server brings back the key of a lost device.
+    let restored = "DELETE FROM auth.vaults; INSERT INTO auth.vaults SELECT * FROM old_vaults;
+         DELETE FROM auth.vault_slots; INSERT INTO auth.vault_slots SELECT * FROM old_slots";
+    sqlx::raw_sql(restored)
+        .execute(&db)
+        .await
+        .expect("restored");
+    phone.sign_in("Ada", PASSWORD).await.expect("signed in");
+    let refused = phone.unlock_with_session().await;
+    assert_eq!(refused.expect_err("refused").code(), "UNTRUSTED");
+    sqlx::raw_sql("DELETE FROM auth.vaults")
+        .execute(&db)
+        .await
+        .expect("deleted");
+    let refused = phone.check().await;
+    assert_eq!(refused.expect_err("refused").code(), "UNTRUSTED");
+
+    // The person knows that the account was made again.
+    phone.forget_epoch("ada").await.expect("forgotten");
+    assert_eq!(phone.check().await, Ok(Access::New));
 }

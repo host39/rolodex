@@ -29,6 +29,10 @@ pub(crate) struct State {
     /// The current key, and then those that it replaced. Empty while locked.
     pub keys: Vec<Keys>,
     pub book: Book,
+    /// Which edit of each contact the server has.
+    pub edits: BTreeMap<Uuid, i64>,
+    /// The key that everything on the server had once.
+    pub settled: Option<String>,
     /// Changes that the server does not have yet.
     pub waiting: BTreeMap<Uuid, Waiting>,
     /// Files that only this device has so far.
@@ -54,6 +58,8 @@ impl State {
     pub fn lock(&mut self) {
         self.keys.clear();
         self.book = Book::default();
+        self.edits.clear();
+        self.settled = None;
         self.waiting.clear();
         self.uploads.clear();
         self.unreadable.clear();

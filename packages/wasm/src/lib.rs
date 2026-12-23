@@ -69,6 +69,11 @@ impl Rolodex {
         session.map(drop).map_err(throw)
     }
 
+    #[wasm_bindgen(js_name = forgetEpoch)]
+    pub async fn forget_epoch(&self, username: &str) -> Answer<()> {
+        self.0.forget_epoch(username).await.map_err(throw)
+    }
+
     #[wasm_bindgen(js_name = signUp)]
     pub async fn sign_up(
         &self,

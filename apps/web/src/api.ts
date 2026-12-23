@@ -78,6 +78,8 @@ export const account = {
   greet: () => read<Welcome>((client) => client.greet()),
   signIn: (username: string, password: string) =>
     run((client) => client.signIn(username, password)),
+  /** Believes the server about the key of an account, although this device saw a newer one. */
+  trustAgain: (username: string) => run((client) => client.forgetEpoch(username)),
   signUp: (username: string, password: string, setupToken?: string) =>
     run((client) => client.signUp(username, password, setupToken)),
   enroll: (enrollment: string, password: string) =>
