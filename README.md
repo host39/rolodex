@@ -16,7 +16,7 @@ Contact management you own. On a server you run, and encrypted so that not even 
 - **From any browser.** Sign in at the address of your server.
 - **On your phone.** The [Android app](apps/apk/README.md) opens with your fingerprint and works without a connection.
 - **On your computer.** The [Linux app](apps/dap/README.md) works without a connection too, and lets an assistant read the few contacts that you choose.
-- **End-to-end encrypted.** Contacts, photos and files are encrypted on your device. [What the server still sees](docs/sync.md#who-can-read-what) is short.
+- **End-to-end encrypted.** Contacts, photos and files are encrypted on your device. [What the server still sees](docs/sync.md#who-can-read-what) is short, and [every stored field](docs/server-data.md) is listed.
 - **For your household.** Everyone has an account of their own, and nobody sees the contacts of another.
 
 ## Run It
