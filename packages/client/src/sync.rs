@@ -1,5 +1,5 @@
-//! The exchange of encrypted contacts. The server decides nothing: it hands out what changed, and
-//! it refuses a write that replaces another revision than its current one.
+//! The exchange of encrypted contacts and views. The server decides nothing: it hands out what
+//! changed, and it refuses a write that replaces another revision than its current one.
 
 use std::collections::{BTreeSet, HashSet};
 
@@ -8,7 +8,7 @@ use rolodex_contracts::{
     AcceptedWrite, MAX_SEALED, OutdatedResponse, RecordState, RecordWrite, RecordsResponse, Sealed,
     WriteRequest, WriteResponse,
 };
-use rolodex_domain::{Contact, ContactError, Entry, Times, Write};
+use rolodex_domain::{ContactError, Entry, Item, Times, Write};
 use rsauth::vault::{Envelope, Keys, OsRandom};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -19,19 +19,19 @@ use crate::keys::Access;
 use crate::state::{Client, State, read};
 use crate::waiting::Meeting;
 
-/// Part of every encryption, so that nothing else ever opens as a contact.
+/// Part of every encryption, so that nothing else ever opens as one.
 pub const RECORD_LABEL: &str = "rolodex/record/v1";
-const KIND: &str = "contact";
+const KIND: &str = "item";
 
-/// A contact as it is encrypted.
-#[derive(Deserialize)]
+/// An item as it is encrypted.
+#[derive(Clone, Deserialize)]
 pub(crate) struct Version {
     /// Goes up with each change, so that an older copy is noticed. The server could give any
     /// revision to it.
     pub edit: i64,
     #[serde(flatten)]
     pub times: Times,
-    pub contact: Contact,
+    pub item: Item,
 }
 
 #[derive(Serialize)]
@@ -39,7 +39,7 @@ struct NewVersion<'a> {
     edit: i64,
     #[serde(flatten)]
     times: Times,
-    contact: &'a Contact,
+    item: &'a Item,
 }
 
 /// A [`Write`] with its times.
@@ -53,7 +53,7 @@ fn seal(keys: &Keys, id: Uuid, edit: i64, entry: &Entry) -> Outcome<Sealed> {
     let version = NewVersion {
         edit,
         times: entry.times,
-        contact: &entry.contact,
+        item: &entry.item,
     };
     let Envelope { kid, sealed, .. } =
         keys.seal_value(&mut OsRandom, RECORD_LABEL, KIND, &id.to_string(), &version)?;
@@ -69,7 +69,7 @@ impl Version {
         Entry {
             revision,
             times: self.times,
-            contact: self.contact,
+            item: self.item,
         }
     }
 }
@@ -90,7 +90,7 @@ pub(crate) fn open(keys: &[Keys], id: Uuid, body: &Sealed) -> Option<Version> {
         .ok()
 }
 
-/// Something to store. `edit` belongs to the contact.
+/// Something to store. `edit` belongs to the entry.
 pub(crate) fn to_write(
     keys: &Keys,
     id: Uuid,
@@ -102,9 +102,7 @@ pub(crate) fn to_write(
         id,
         revision,
         body: entry.map(|entry| seal(keys, id, edit, entry)).transpose()?,
-        files: entry
-            .map(|entry| entry.contact.file_ids())
-            .unwrap_or_default(),
+        files: entry.map(|entry| entry.item.file_ids()).unwrap_or_default(),
     })
 }
 
@@ -121,24 +119,20 @@ impl State {
     }
 
     fn stamp(&self, write: Write, now: Timestamp) -> Change {
-        let Write {
-            id,
-            revision,
-            contact,
-        } = write;
+        let Write { id, revision, item } = write;
         let times = self.book.times(id, now);
         Change {
             id,
             revision,
-            entry: contact.map(|contact| Entry {
+            entry: item.map(|item| Entry {
                 revision,
                 times,
-                contact,
+                item,
             }),
         }
     }
 
-    /// The version of a contact that the server has, as far as this device knows.
+    /// The version of an item that the server has, as far as this device knows.
     pub fn edit(&self, id: Uuid) -> i64 {
         self.edits.get(&id).copied().unwrap_or_default()
     }
@@ -157,10 +151,10 @@ impl State {
                 Meeting::Take => {}
                 Meeting::Keep => continue,
             }
-            let before: BTreeSet<Uuid> = match self.book.get(record.id) {
-                Ok(entry) if entry.revision >= record.revision => continue,
-                Ok(entry) => entry.contact.file_ids().into_iter().collect(),
-                Err(_) => BTreeSet::new(),
+            let before: BTreeSet<Uuid> = match self.book.item(record.id) {
+                Some(entry) if entry.revision >= record.revision => continue,
+                Some(entry) => entry.item.file_ids().into_iter().collect(),
+                None => BTreeSet::new(),
             };
             if let Some(version) = &version
                 && self.rescue(record, version)
@@ -170,7 +164,7 @@ impl State {
             }
             let after = version
                 .as_ref()
-                .map(|version| version.contact.file_ids())
+                .map(|version| version.item.file_ids())
                 .unwrap_or_default();
             gone.extend(before.into_iter().filter(|id| !after.contains(id)));
             self.changes += 1;
@@ -204,8 +198,8 @@ impl State {
         if !files.is_empty() {
             let kept: HashSet<Uuid> = self
                 .book
-                .entries()
-                .flat_map(|(_, entry)| entry.contact.file_ids())
+                .items()
+                .flat_map(|(_, entry)| entry.item.file_ids())
                 .collect();
             files.retain(|id| !kept.contains(id));
         }
@@ -387,7 +381,7 @@ impl<D: Device> Client<D> {
             let has_upload = changes
                 .iter()
                 .filter_map(|change| change.entry.as_ref())
-                .flat_map(|entry| entry.contact.file_ids())
+                .flat_map(|entry| entry.item.file_ids())
                 .any(|id| state.uploads.contains(&id));
             let sealed = match has_upload || changes.iter().any(waits) {
                 true => None,

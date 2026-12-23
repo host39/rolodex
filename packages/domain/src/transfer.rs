@@ -8,7 +8,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Map, Value};
 use uuid::Uuid;
 
-use crate::book::{Book, Write};
+use crate::book::{Book, Item, Write};
 use crate::contact::{Contact, Link, MAX_FILE, StoredFile, check_file_name, check_mime};
 use crate::error::{ContactError, Outcome, invalid, require};
 use crate::interchange::{read_csv, read_vcards};
@@ -35,9 +35,9 @@ pub enum Selection {
 /// The chosen contacts. A link that leaves the file keeps only the name.
 pub fn select(book: &Book, selection: &Selection) -> Outcome<Vec<(Uuid, Contact)>> {
     let chosen: HashSet<Uuid> = match selection {
-        Selection::All => book.entries().map(|(id, _)| id).collect(),
+        Selection::All => book.contacts().map(|(id, _)| id).collect(),
         Selection::Archived => book
-            .entries()
+            .contacts()
             .filter(|(_, entry)| entry.contact.archived)
             .map(|(id, _)| id)
             .collect(),
@@ -162,7 +162,7 @@ impl Import {
                 Write {
                     id,
                     revision: 0,
-                    contact: Some(contact),
+                    item: Some(Item::Contact(contact)),
                 }
             })
             .collect()

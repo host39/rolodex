@@ -5,14 +5,14 @@ use jiff::civil::Date;
 use jiff::{SignedDuration, Timestamp};
 use serde::{Deserialize, Serialize};
 
-use crate::book::Entry;
+use crate::book::ContactEntry;
 use crate::contact::Contact;
 use crate::dates::{is_birthday, upcoming_dates};
 use crate::error::{Outcome, require};
 use crate::text::{check_text, digits, fold, key};
 
 /// How long ago somebody last edited a contact.
-#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum LastEdited {
     PastWeek,
@@ -36,7 +36,7 @@ impl LastEdited {
 
 /// What the list shows. A filter with several texts matches any of them, and different filters
 /// narrow the list together.
-#[derive(Clone, Debug, Default, Deserialize)]
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields, default)]
 pub struct Filters {
     /// Every word has to occur somewhere in the contact.
@@ -111,8 +111,8 @@ impl Matcher {
         })
     }
 
-    pub fn matches(&self, entry: &Entry) -> bool {
-        let contact = &entry.contact;
+    pub fn matches(&self, entry: &ContactEntry<'_>) -> bool {
+        let contact = entry.contact;
         let is_edited = |wanted: LastEdited| wanted.matches(entry.times.edited, self.now);
         self.filters.last_edited.is_none_or(is_edited)
             && self.matches_flags(contact)

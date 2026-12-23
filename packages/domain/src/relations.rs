@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use serde::Serialize;
 use uuid::Uuid;
 
-use crate::book::Entry;
+use crate::book::ContactEntry;
 use crate::text::key;
 
 /// Kinds that belong together: if Ana is Ben's parent, then Ben is Ana's child.
@@ -54,7 +54,7 @@ fn describe(role: &str, name: &str) -> String {
 
 /// The relationships of every contact that has one, from both sides.
 pub fn connect<'a>(
-    entries: impl Iterator<Item = (Uuid, &'a Entry)> + Clone,
+    entries: impl Iterator<Item = (Uuid, ContactEntry<'a>)> + Clone,
 ) -> HashMap<Uuid, Vec<Connection>> {
     let names: HashMap<Uuid, &str> = entries
         .clone()

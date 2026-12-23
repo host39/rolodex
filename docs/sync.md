@@ -4,18 +4,18 @@ How a device keeps contacts and exchanges them with the server. [ADR-002](adr/00
 
 ## Who Can Read What
 
-Contacts, photos and files are encrypted on the device before they leave it, for every account and without a switch. The formats and the cryptography come from [RSAuth](https://github.com/atb00ker/rsauth/blob/main/docs/integration.md). Rolodex has none of its own.
+Contacts, saved views, photos and files are encrypted on the device before they leave it, for every account and without a switch. The formats and the cryptography come from [RSAuth](https://github.com/atb00ker/rsauth/blob/main/docs/integration.md). Rolodex has none of its own.
 
 | Where | What is there |
 | --- | --- |
 | Memory of an unlocked device | The key and the open contacts |
 | Secret store of the system, only for an installed app | The key and the session. [Android](../apps/apk/README.md#what-stays-on-the-phone) asks for a fingerprint or the screen lock each time, [Linux](../apps/dap/README.md#what-stays-on-the-computer) forgets the key when Rolodex locks |
-| Storage of the device | Encrypted contacts and small copies of photos, their ids, revisions and sizes, and the user name. After signing out, only which key the account had |
+| Storage of the device | Encrypted contacts and views, small copies of photos, their ids, revisions and sizes, and the user name. After signing out, only which key the account had |
 | The phone's own contacts | Name, numbers and one photo of the people with Phone Sync on, for [caller names](../apps/apk/README.md#caller-names) |
 | An assistant, and the company behind it | The fields and contacts that the person chose in the [Linux app](../apps/dap/README.md#assistant). Never notes, relationships, photos or files |
-| Server | Encrypted contacts and files, their ids, revisions, sizes and times, which files belong to which contact, and the account: user name, sessions, and the key locked by each way to unlock |
+| Server | Encrypted contacts, views and files, their ids, revisions, sizes and times, which files belong to which contact, and the account: user name, sessions, and the key locked by each way to unlock |
 
-The server cannot see a name, a number, a file name, a tag, a search or who is linked to whom. It can count contacts and guess from sizes and times. It cannot read or change contacts.
+The server cannot see a name, a number, a file name, a tag, a search or who is linked to whom. It cannot tell a view from a contact, but it can count both together and guess from sizes and times. It cannot read or change contacts.
 
 A device does not believe everything that the server says.
 
@@ -48,7 +48,7 @@ An administrator can approve, reset or delete an account. After a reset of the p
 | Request | Result |
 | --- | --- |
 | `GET /api/v1/records?cursor=` | What changed after the cursor, oldest first, in pages. Without a cursor, everything |
-| `POST /api/v1/records` | Stores up to 1000 writes, all of them or none. Each names the revision that it replaces, `0` for a new contact. A `null` body deletes |
+| `POST /api/v1/records` | Stores up to 1000 writes, all of them or none. Each names the revision that it replaces, `0` for a new one. A `null` body deletes |
 | `PUT /api/v1/files/{id}` | Stores an encrypted photo or file, before the contact that names it. `X-Key-Id` says which key encrypted it |
 | `GET /api/v1/files/{id}` | The encrypted file |
 | `GET /api/v1/outdated?after=` | Some of what an earlier key encrypted, for a device to encrypt again |
@@ -62,6 +62,8 @@ These answers have a meaning for a device.
 | `RECORD_CHANGED` | Reads the changes. Where both devices changed the same contact, it waits for the person. Nothing is overwritten |
 | `CURSOR_UNKNOWN` | Reads everything again, because the server was restored from a backup, and sends the contacts that the server lost |
 | `ENCRYPTION_KEY_REPLACED` | Asks to unlock with the new key |
+
+A record is a contact, or a view, which is a name with filters. What it is stands inside the encryption.
 
 ## Without a Connection
 

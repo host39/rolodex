@@ -169,14 +169,19 @@ export const keys = {
   async sync() {
     if (await run((client) => client.sync())) window.dispatchEvent(new Event(CHANGED));
   },
-  unsent: () => read<Unsent>((client) => client.unsent()),
+  async unsent() {
+    const unsent = await read<Unsent>((client) => client.unsent());
+    for (const side of unsent.conflicts.flatMap(({ mine, theirs }) => [mine, theirs]))
+      if (side && "filters" in side && side.filters) side.filters = fromFilters(side.filters);
+    return unsent;
+  },
   settle: (id: string, keepMine: boolean) => run((client) => client.settle(id, keepMine)),
   countUnreadable: () => run((client) => client.countUnreadable()),
 };
 
 function toFilters({ q = [], birthdayMonth, lastEdited, ...filters }: Filters, archived: boolean) {
   const flags = ["starred", "phone_sync", "hasPhoto", "hasBirthday", "upcoming"] as const;
-  return JSON.stringify({
+  return {
     ...filters,
     ...Object.fromEntries(
       flags.flatMap((flag) => (filters[flag] ? [[flag, filters[flag][0] === "true"]] : []))
@@ -185,21 +190,47 @@ function toFilters({ q = [], birthdayMonth, lastEdited, ...filters }: Filters, a
     lastEdited: lastEdited?.[0],
     q: q.join(" "),
     archived,
-  });
+  };
 }
+
+/** The other way round. */
+const fromFilters = (filters: object): Filters =>
+  Object.fromEntries(
+    Object.entries(filters).flatMap(([key, value]) => {
+      if (key === "archived" || value === null || !String(value)) return [];
+      return [[key, Array.isArray(value) ? value : [String(value)]]];
+    })
+  );
 
 export const contacts = {
   callerNames: () => read<Record<string, CallerName>>((client) => client.callerNames()),
-  overview: () => read<Overview>((client) => client.overview()),
+  async overview() {
+    const overview = await read<Overview>((client) => client.overview());
+    for (const view of overview.views) view.filters = fromFilters(view.filters);
+    return overview;
+  },
   search: (filters: Filters, archived = false) =>
     read<Contact[]>((client) =>
-      client.search(toFilters(filters, archived), today(), COMING_UP_DAYS)
+      client.search(JSON.stringify(toFilters(filters, archived)), today(), COMING_UP_DAYS)
     ),
   read: (id: string) => read<Contact>((client) => client.read(id)),
   create: (data: Changes) => read<Contact>((client) => client.create(JSON.stringify(data))),
   update: ({ id, revision }: Contact, changes: Changes) =>
     read<Contact>((client) => client.update(id, revision, JSON.stringify(changes), today())),
   remove: ({ id, revision }: Contact) => run((client) => client.remove(id, revision)),
+};
+
+export const views = {
+  /** Takes the place of a view with the same name or filters. */
+  async save(name: string, filters: Filters) {
+    const view = JSON.stringify({ name, filters: toFilters(filters, false) });
+    await run((client) => client.saveView(view));
+    window.dispatchEvent(new Event(CHANGED));
+  },
+  async remove(id: string) {
+    await run((client) => client.deleteView(id));
+    window.dispatchEvent(new Event(CHANGED));
+  },
 };
 
 export const duplicates = {

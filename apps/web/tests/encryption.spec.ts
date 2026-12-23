@@ -239,7 +239,7 @@ test("changes without a connection are kept, and the person settles a conflict",
 
   await other.context().setOffline(true);
   await change(other, "stars@example.org");
-  await expect(other.getByRole("status")).toHaveText(/1 Contact Will Be Sent/);
+  await expect(other.getByRole("status")).toHaveText(/1 Change Will Be Sent/);
   expect((await readStorage(other)).join()).not.toContain("stars@example.org");
   await menu(other, "Sign Out");
   await expect(other.getByRole("dialog")).toContainText("1 Change Did Not Reach the Server");
@@ -248,12 +248,12 @@ test("changes without a connection are kept, and the person settles a conflict",
   await change(page, "bread@example.org");
   await other.context().setOffline(false);
   await other.evaluate(() => window.dispatchEvent(new Event("focus")));
-  await expect(other.getByText("1 Contact Changed on Two Devices")).toBeVisible();
+  await expect(other.getByText("1 Change on Two Devices at Once")).toBeVisible();
   await press(other, "Review");
   const conflict = other.getByRole("region", { name: "Charlie Lake" });
   await expect(conflict).toContainText("bread@example.org");
   await press(conflict, "Keep Mine");
-  await expect(other.getByText("No Contact Was Changed on Two Devices at Once")).toBeVisible();
+  await expect(other.getByText("Nothing Was Changed on Two Devices at Once")).toBeVisible();
 
   // An open contact changes along.
   await press(page, "Open Charlie Lake");

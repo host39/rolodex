@@ -14,9 +14,10 @@ mod relations;
 mod review;
 mod text;
 mod transfer;
+mod view;
 
 pub use crate::assistant::{Question, Shared, answer};
-pub use crate::book::{Book, Changes, Entry, Times, Write};
+pub use crate::book::{Book, Changes, ContactEntry, Entry, Item, Times, Write};
 pub use crate::caller::{CallerName, caller_name};
 pub use crate::contact::{Contact, Link, MAX_FILE, MAX_FILES, PHOTO_TYPES, StoredFile};
 pub use crate::dates::{MAX_WINDOW, Occurrence, upcoming_dates};
@@ -29,3 +30,4 @@ pub use crate::transfer::{
     Import, ImportedFile, MAX_CONTACTS, MAX_IMPORT, Preview, Selection, export_contact,
     parse_import, select,
 };
+pub use crate::view::View;

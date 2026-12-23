@@ -612,6 +612,55 @@ async fn a_contact_keeps_when_it_was_added_and_edited(db: DbPool) {
     assert!(!machine.has_seen("2021-03"), "times are encrypted");
 }
 
+#[sqlx::test(migrations = false)]
+#[ignore = "requires Postgres; see the local checks in CLAUDE.md"]
+async fn views_reach_other_devices_and_nobody_else(db: DbPool) {
+    migrate::prepare(&db, true).await.expect("migrated");
+    let app = app_on(db.clone()).await;
+    let (machine, phone, _) = start(&app).await;
+    let (_, laptop) = join(&app).await;
+    let view = |name: &str, label: &str| {
+        let view = json!({ "name": name, "filters": { "tag": [label] } });
+        serde_json::from_value(view).expect("a view")
+    };
+    let views = |client: &Client<Machine>| client.read_overview().expect("unlocked").views;
+    phone
+        .save_view(view("Sailing", "Harbor"))
+        .await
+        .expect("saved");
+    laptop.sync().await.expect("synced");
+    assert_eq!(views(&laptop)[0].name, "Sailing");
+    assert_eq!(views(&laptop)[0].filters.tag, ["Harbor"]);
+    assert!(laptop.read_overview().expect("unlocked").records.is_empty());
+    let dump = dump(&db).await;
+    for secret in ["Sailing", "Harbor"] {
+        assert!(!dump.contains(secret) && !machine.has_seen(secret));
+        assert!(!dump.contains(&to_hex(secret)), "the server has {secret}");
+    }
+
+    // Both devices change it, and the person decides.
+    machine.breaks.set(OFFLINE);
+    phone
+        .save_view(view("Boats", "Harbor"))
+        .await
+        .expect("kept here");
+    let id = views(&laptop)[0].id;
+    laptop
+        .save_view(view("Ships", "Harbor"))
+        .await
+        .expect("saved");
+    machine.breaks.set(None);
+    phone.sync().await.expect("read");
+    let unsent = phone.read_unsent().expect("unlocked");
+    assert_eq!(unsent.conflicts.len(), 1);
+    phone.settle(id, true).await.expect("settled");
+    laptop.sync().await.expect("synced");
+    assert_eq!(views(&laptop)[0].name, "Boats");
+    laptop.delete_view(id).await.expect("deleted");
+    phone.sync().await.expect("synced");
+    assert!(views(&phone).is_empty());
+}
+
 const OFFLINE: Option<(usize, bool)> = Some((0, false));
 
 #[sqlx::test(migrations = false)]

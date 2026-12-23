@@ -271,6 +271,17 @@ impl Rolodex {
         write(self.0.search(&filters, read_day(today)?, days))
     }
 
+    /// `view` is `{ name, filters }`.
+    #[wasm_bindgen(js_name = saveView)]
+    pub async fn save_view(&self, view: &str) -> Answer<()> {
+        self.0.save_view(read("View", view)?).await.map_err(throw)
+    }
+
+    #[wasm_bindgen(js_name = deleteView)]
+    pub async fn delete_view(&self, id: &str) -> Answer<()> {
+        self.0.delete_view(read_id(id)?).await.map_err(throw)
+    }
+
     pub fn read(&self, id: &str) -> Answer<String> {
         write(self.0.read_contact(read_id(id)?))
     }

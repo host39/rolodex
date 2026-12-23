@@ -79,6 +79,38 @@ test("sorts and filters by when contacts were added and edited", async ({ page }
   await expect(names).toHaveText(["Zoe"]);
 });
 
+test("saves filters as a view, renames it and removes it", async ({ page }) => {
+  await start(page);
+  const view = (name: string) =>
+    page.locator(".filters").getByRole("button", { name, exact: true });
+  const more = dialog(page, "More Filters");
+  await press(page, "More Filters");
+  await expect(more.getByRole("switch", { name: "Save as a View" })).toHaveCount(0);
+  await more.getByLabel("Phone Sync").selectOption("Off");
+  await more.getByRole("switch", { name: "Save as a View" }).click();
+  await expect(more.getByLabel("Name of the View")).toHaveValue("Phone Sync: Off");
+  await more.getByLabel("Name of the View").fill("Not on My Phone");
+  await more.getByRole("button", { name: /^Show \d/ }).click();
+  await expect(view("Not on My Phone")).toHaveAttribute("aria-pressed", "true");
+  await view("Not on My Phone").click();
+  await expect(view("Remove Phone Sync")).toHaveCount(0);
+  await expect(view("Not on My Phone")).toHaveAttribute("aria-pressed", "false");
+  expect(await page.evaluate(() => JSON.stringify({ ...localStorage }))).not.toContain("My Phone");
+
+  await view("Not on My Phone").click();
+  await press(page, "More Filters");
+  await more.getByLabel("Name of the View").fill("Elsewhere");
+  await more.getByRole("button", { name: /^Show \d/ }).click();
+  await expect(view("Elsewhere")).toBeVisible();
+  await expect(view("Not on My Phone")).toHaveCount(0);
+
+  await press(page, "More Filters");
+  await more.getByRole("switch", { name: "Save as a View" }).click();
+  await more.getByRole("button", { name: /^Show \d/ }).click();
+  await expect(view("Elsewhere")).toHaveCount(0);
+  await expect(view("Remove Phone Sync")).toBeVisible();
+});
+
 test("labels a selection and merges only after a choice", async ({ page }) => {
   await start(page);
   await page.getByRole("checkbox", { name: "Select Dana Reed" }).check();

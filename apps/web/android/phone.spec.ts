@@ -102,7 +102,7 @@ test("the app signs in, works offline, opens with the screen lock and forgets", 
     await press(app, "Save");
     await expect(dialog(app, "Charlie Lake")).toContainText("phone@example.org");
     back();
-    await expect(app.getByRole("status")).toHaveText(/1 Contact Will Be Sent/);
+    await expect(app.getByRole("status")).toHaveText(/1 Change Will Be Sent/);
     shot("waiting");
 
     connect(port);

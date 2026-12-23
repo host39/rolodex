@@ -20,12 +20,12 @@ export interface CallerName {
   photo?: StoredFile;
 }
 
-/** Fields that this and another device changed. A side is missing where the contact was deleted. */
+/** Fields that this and another device changed. A side is missing where it was deleted. */
 export interface Conflict {
   id: string;
   name: string;
-  mine?: Changes | null;
-  theirs?: Changes | null;
+  mine?: Changes | ViewChanges | null;
+  theirs?: Changes | ViewChanges | null;
 }
 
 /** Changes that the server does not have yet, those with a conflict included. */
@@ -151,11 +151,20 @@ export type FilterKey =
 
 export type Filters = { [Key in FilterKey]?: string[] };
 
+/** Filters that the person saved under a name. */
+export interface SavedView {
+  id: string;
+  name: string;
+  filters: Filters;
+}
+export type ViewChanges = Partial<Omit<SavedView, "id">>;
+
 export interface Overview {
   records: Contact[];
   links: Record<string, Link[]>;
   facets: Record<FacetKey, Facet[]>;
   duplicates: Duplicate[];
+  views: SavedView[];
   relationshipPairs: [string, string][];
 }
 

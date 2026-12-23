@@ -15,7 +15,7 @@ export function ReviewBanner({
 }) {
   const count = duplicates + conflicts;
   const parts = [
-    conflicts > 0 && `${plural(conflicts, "Contact")} Changed on Two Devices`,
+    conflicts > 0 && `${plural(conflicts, "Change")} on Two Devices at Once`,
     duplicates > 0 && plural(duplicates, "Possible Duplicate"),
   ];
   return (

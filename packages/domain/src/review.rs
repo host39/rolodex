@@ -5,7 +5,7 @@ use jiff::civil::Date;
 use serde::Serialize;
 use uuid::Uuid;
 
-use crate::book::{Book, Entry, Write};
+use crate::book::{Book, ContactEntry, Item, Write};
 use crate::contact::{Contact, Link};
 use crate::error::{Outcome, require};
 use crate::text::{digits, fold, key};
@@ -60,7 +60,7 @@ pub fn duplicates(book: &Book) -> Vec<Duplicate> {
     let mut first: HashMap<(&str, String), Uuid> = HashMap::new();
     let mut pairs: IndexMap<(Uuid, Uuid), IndexSet<&'static str>> = IndexMap::new();
     for (id, entry) in book.active() {
-        for (reason, value) in signals(&entry.contact) {
+        for (reason, value) in signals(entry.contact) {
             let other = *first.entry((reason, value)).or_insert(id);
             if other != id {
                 pairs.entry((other, id)).or_default().insert(reason);
@@ -86,7 +86,7 @@ pub fn duplicates(book: &Book) -> Vec<Duplicate> {
 
 /// Fills in the first contact with what only the second one has.
 pub fn plan_merge(book: &Book, primary: Uuid, secondary: Uuid) -> Outcome<MergePlan> {
-    let (first, second) = (&book.get(primary)?.contact, &book.get(secondary)?.contact);
+    let (first, second) = (book.get(primary)?.contact, book.get(secondary)?.contact);
     require(
         primary != secondary && !first.archived && !second.archived,
         "Choose Two Different Active Contacts",
@@ -178,10 +178,10 @@ pub fn merge(
             .is_none_or(|id| id != secondary.0 && book.contains(id))
     });
     let mut writes = Vec::new();
-    if merged != first.contact {
+    if merged != *first.contact {
         writes.push(replace(primary.0, first, merged));
     }
-    for (id, entry) in book.entries() {
+    for (id, entry) in book.contacts() {
         let links = &entry.contact.relationships;
         if [primary.0, secondary.0].contains(&id)
             || links.iter().all(|link| link.id != Some(secondary.0))
@@ -209,10 +209,10 @@ pub fn merge(
     Ok(writes)
 }
 
-fn replace(id: Uuid, entry: &Entry, contact: Contact) -> Write {
+fn replace(id: Uuid, entry: ContactEntry<'_>, contact: Contact) -> Write {
     Write {
         id,
         revision: entry.revision,
-        contact: Some(contact),
+        item: Some(Item::Contact(contact)),
     }
 }

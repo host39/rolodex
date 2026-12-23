@@ -510,7 +510,7 @@ export function Workspace({
             {unsent.count > unsent.conflicts.length && (
               <p className="unsent" role="status">
                 <CloudOff />
-                {plural(unsent.count - unsent.conflicts.length, "Contact")} Will Be Sent Once the
+                {plural(unsent.count - unsent.conflicts.length, "Change")} Will Be Sent Once the
                 Server Can Be Reached
               </p>
             )}
