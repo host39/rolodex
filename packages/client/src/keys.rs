@@ -415,11 +415,12 @@ impl<D: Device> Client<D> {
         for _ in 0..ATTEMPTS {
             let (header, keys, seen) = self.require_key().await?;
             let changes = change(keys.change(&header, Some(seen)), &keys, &header)?;
-            let (request, _) = changes.finish()?;
+            let (request, header) = changes.finish()?;
             match self.write(Method::Patch, VAULT, &request).await {
                 Err(error) if error.has_code("VAULT_CONFLICT") => continue,
                 result => result?,
             };
+            self.expect_epoch(header.epoch).await?;
             self.check().await?;
             return self.save_meta().await;
         }
@@ -427,6 +428,13 @@ impl<D: Device> Client<D> {
             "VAULT_CONFLICT",
             "Another Device Is Changing the Keys. Try Again.",
         ))
+    }
+
+    /// The server said that it stored a change. One that goes on with the earlier vault is found out
+    /// from now on.
+    async fn expect_epoch(&self, epoch: i64) -> Outcome<()> {
+        self.state.borrow_mut().epoch = epoch;
+        self.save_meta().await
     }
 
     /// The current vault with its key.
@@ -450,7 +458,7 @@ impl<D: Device> Client<D> {
         if find_password(&header).is_some() {
             slots.push(wrap_password(&keys, None, &session)?);
         }
-        let (request, _) = keys.rotate(&mut OsRandom, &old, &header, slots, Some(seen))?;
+        let (request, next) = keys.rotate(&mut OsRandom, &old, &header, slots, Some(seen))?;
         if let Err(error) = self
             .write(Method::Post, "/api/auth/vault/rotate", &request)
             .await
@@ -460,7 +468,9 @@ impl<D: Device> Client<D> {
                 return Err(error);
             }
         }
+        self.expect_epoch(next.epoch).await?;
         let header = self.read_vault().await?.ok_or(ClientError::NotUnderstood)?;
+        keys.check(&header)?;
         self.hold(keys, header).await?;
         self.sync().await.map(drop)
     }

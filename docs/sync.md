@@ -22,6 +22,7 @@ A device does not believe everything that the server says.
 | The server | The device |
 | --- | --- |
 | Has an older key for the account than before, or none | Stops, also after signing out and in again. It remembers this by the name that the person types. The person can go on when they know why, for example after the account was made again |
+| Says that it stored a new key or a changed way to unlock, and did not | Stops in the same way |
 | Has an older copy of a contact | Keeps its own and sends it again. Every edit is numbered inside the encryption |
 | Has something that a replaced key encrypted, after everything got the new key | Does not open it |
 
