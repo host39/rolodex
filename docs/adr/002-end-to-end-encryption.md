@@ -18,6 +18,15 @@ Rolodex always encrypted contacts, but in one Python client with one key file an
 - **Revisions decide, never clocks.** A write names the revision that it replaces. When another device was faster, the person sees both versions and chooses. A change made without a connection waits on the device, encrypted, and goes through the same check.
 - **No second layer on the server.** Its disk is expected to be encrypted. Another encryption of what is encrypted already would add keys to keep and protect nothing new. Only the display names of accounts are sealed, which RSAuth does.
 
+- **Devices check the server.** A review looked at a server that somebody took over, alone or together with the finder of a lost device whose key was replaced. [Sync](../sync.md#who-can-read-what) says what devices notice and what they cannot.
+
+| Finding of the Review | Severity | Now |
+| --- | --- | --- |
+| After signing out, a server could bring back an earlier key, and new contacts were encrypted for whoever had it | High | The device remembers the newest key by the typed user name |
+| What a replaced key encrypted was still opened, and even encrypted again with the new key | Medium | Refused once everything has the new key |
+| A server could give an older copy of a contact a new revision | Medium | Edits are numbered inside the encryption, and the newer one goes back |
+| After a backup was restored, contacts that only devices still had were dropped | Low | They are sent again |
+
 ## Consequences
 
 - Whoever loses every way to unlock loses the contacts. The recovery key is shown before the first contact can be stored.

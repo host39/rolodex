@@ -188,11 +188,24 @@ impl<D: Device> Client<D> {
             return Ok(content);
         }
         let (kid, sealed) = self.download(id).await?;
+        let keys = self.state.borrow().trusted().to_vec();
         let content = open(&keys, id, &kid, &sealed)?;
         if sealed.len() <= KEPT {
             self.device.save_file(user_id, id, &kid, &sealed).await?;
         }
         Ok(content)
+    }
+
+    pub(crate) async fn is_stored(&self, id: Uuid) -> Outcome<bool> {
+        match self.download(id).await {
+            Err(error) if error.has_code("ENTITY_NOT_FOUND") => Ok(false),
+            result => result.map(|_| true),
+        }
+    }
+
+    pub(crate) async fn is_kept(&self, id: Uuid) -> Outcome<bool> {
+        let kept = self.device.load_file(self.user_id()?, id).await?;
+        Ok(kept.is_some())
     }
 
     async fn download(&self, id: Uuid) -> Outcome<(String, Vec<u8>)> {

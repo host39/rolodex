@@ -17,6 +17,14 @@ pub trait Device {
     /// What the device knows of the account, or `None` before the first [`Device::save`].
     async fn load_meta(&self, user_id: Uuid) -> Result<Option<Meta>, DeviceError>;
 
+    /// The highest epoch of the key vault that this device saw for the name that the person signs
+    /// in with, also after signing out. The server says which id belongs to a name, so this never
+    /// goes by the id.
+    async fn load_epoch(&self, username: &str) -> Result<Option<i64>, DeviceError>;
+
+    /// `None` forgets it.
+    async fn save_epoch(&self, username: &str, epoch: Option<i64>) -> Result<(), DeviceError>;
+
     /// The records that it kept, still encrypted.
     async fn load_records(&self, user_id: Uuid) -> Result<Vec<RecordState>, DeviceError>;
 
@@ -116,6 +124,9 @@ pub struct Meta {
     /// The highest epoch of the key vault that this device saw, so that no server can bring back
     /// an older one.
     pub epoch: i64,
+    /// The key that everything on the server had once. From then on, nothing with an earlier key
+    /// is believed.
+    pub settled: Option<String>,
     /// The locked keys, to unlock without a connection.
     pub header: Option<Header>,
     /// Files that only this device has so far.

@@ -201,8 +201,23 @@ test("changes reach another device, and signing out deletes the copy", async ({
   await menu(other, "Sign Out");
   await press(dialog(other, "Sign Out of This Device?"), "Sign Out");
   await expect(other.getByRole("button", { name: "Sign In" })).toBeVisible();
-  expect((await readStorage(other)).slice(2)).toEqual([]);
+  // Only which key the account had.
+  expect((await readStorage(other)).slice(2)).toEqual(["1"]);
   await expect(page.getByRole("button", { name: "Open Charlie Lake" })).toBeVisible();
+});
+
+test("a server that hides the key of an account is not believed", async ({ page }) => {
+  const { username } = await start(page);
+  await menu(page, "Sign Out");
+  await press(page.getByRole("dialog"), "Sign Out");
+  await expect(page.getByRole("button", { name: "Sign In" })).toBeVisible();
+  await page.route("**/api/auth/vault", (route) =>
+    route.fulfill({ status: 404, json: { error: "No vault.", code: "VAULT_MISSING" } })
+  );
+  await signIn(page, username);
+  await expect(page.getByRole("alert")).toBeVisible();
+  await press(page, "I Know Why the Key Is Gone or Older. Continue.");
+  await expect(page.getByText("Save Your Recovery Key")).toBeVisible();
 });
 
 test("changes without a connection are kept, and the person settles a conflict", async ({

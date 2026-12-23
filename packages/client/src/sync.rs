@@ -9,21 +9,38 @@ use rolodex_contracts::{
 };
 use rolodex_domain::{Contact, ContactError, Entry, Write};
 use rsauth::vault::{Envelope, Keys, OsRandom};
+use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::device::{Device, Method};
 use crate::error::{ClientError, Outcome};
 use crate::keys::Access;
 use crate::state::{Client, State, read};
-use crate::waiting::{Meeting, to_write};
+use crate::waiting::Meeting;
 
 /// Part of every encryption, so that nothing else ever opens as a contact.
 pub const RECORD_LABEL: &str = "rolodex/record/v1";
 const KIND: &str = "contact";
 
-pub(crate) fn seal(keys: &Keys, id: Uuid, contact: &Contact) -> Outcome<Sealed> {
+/// A contact as it is encrypted.
+#[derive(Deserialize)]
+pub(crate) struct Version {
+    /// Goes up with each change, so that an older copy is noticed. The server could give any
+    /// revision to it.
+    pub edit: i64,
+    pub contact: Contact,
+}
+
+#[derive(Serialize)]
+struct NewVersion<'a> {
+    edit: i64,
+    contact: &'a Contact,
+}
+
+fn seal(keys: &Keys, id: Uuid, edit: i64, contact: &Contact) -> Outcome<Sealed> {
+    let version = NewVersion { edit, contact };
     let Envelope { kid, sealed, .. } =
-        keys.seal_value(&mut OsRandom, RECORD_LABEL, KIND, &id.to_string(), contact)?;
+        keys.seal_value(&mut OsRandom, RECORD_LABEL, KIND, &id.to_string(), &version)?;
     if sealed.len() > MAX_SEALED {
         let reason = "This Contact Is Too Long to Save";
         return Err(ContactError::Invalid(reason.to_owned()).into());
@@ -37,7 +54,7 @@ pub(crate) fn find_key<'a>(keys: &'a [Keys], kid: &str) -> Option<&'a Keys> {
 }
 
 /// `None` for a record that does not open here, or that a newer app wrote.
-pub(crate) fn open(keys: &[Keys], id: Uuid, body: &Sealed) -> Option<Contact> {
+pub(crate) fn open(keys: &[Keys], id: Uuid, body: &Sealed) -> Option<Version> {
     let envelope = Envelope {
         kid: body.kid.clone(),
         sealed: body.sealed.clone(),
@@ -47,17 +64,52 @@ pub(crate) fn open(keys: &[Keys], id: Uuid, body: &Sealed) -> Option<Contact> {
         .ok()
 }
 
+/// Something to store. `edit` belongs to the contact.
+pub(crate) fn to_write(
+    keys: &Keys,
+    id: Uuid,
+    revision: i64,
+    edit: i64,
+    contact: Option<&Contact>,
+) -> Outcome<RecordWrite> {
+    Ok(RecordWrite {
+        id,
+        revision,
+        body: contact
+            .map(|contact| seal(keys, id, edit, contact))
+            .transpose()?,
+        files: contact.map(Contact::file_ids).unwrap_or_default(),
+    })
+}
+
 impl State {
-    /// Takes over records from the server or from the device.
-    fn take(&mut self, records: &[RecordState]) -> Taken {
+    /// The keys that something from the server may have. Once everything has the current one,
+    /// whoever found an earlier one cannot make anything that this device believes.
+    pub fn trusted(&self) -> &[Keys] {
+        let current = self.keys.first().map(|keys| keys.kid().to_string());
+        if current.is_some() && self.settled == current {
+            &self.keys[..1]
+        } else {
+            &self.keys
+        }
+    }
+
+    /// The version of a contact that the server has, as far as this device knows.
+    pub fn edit(&self, id: Uuid) -> i64 {
+        self.edits.get(&id).copied().unwrap_or_default()
+    }
+
+    /// Takes over records that `keys` encrypted, from the server or from the device.
+    fn take(&mut self, keys: &[Keys], records: &[RecordState]) -> Taken {
         let mut gone = BTreeSet::new();
         let mut waiting = BTreeSet::new();
+        let mut rescued = BTreeSet::new();
         for record in records {
-            let contact = record
+            let version = record
                 .body
                 .as_ref()
-                .and_then(|body| open(&self.keys, record.id, body));
-            match self.meet(record, contact.as_ref(), &mut waiting) {
+                .and_then(|body| open(keys, record.id, body));
+            match self.meet(record, version.as_ref(), &mut waiting) {
                 Meeting::Take => {}
                 Meeting::Keep => continue,
             }
@@ -66,10 +118,22 @@ impl State {
                 Ok(entry) => entry.contact.file_ids().into_iter().collect(),
                 Err(_) => BTreeSet::new(),
             };
+            if let Some(version) = &version
+                && self.rescue(record, version)
+            {
+                rescued.insert(record.id);
+                continue;
+            }
+            let edit = version.as_ref().map(|version| version.edit);
+            let contact = version.map(|version| version.contact);
             let after = contact.as_ref().map(Contact::file_ids).unwrap_or_default();
             gone.extend(before.into_iter().filter(|id| !after.contains(id)));
             self.changes += 1;
             self.unreadable.remove(&record.id);
+            match edit {
+                Some(edit) => self.edits.insert(record.id, edit.max(self.edit(record.id))),
+                None => self.edits.remove(&record.id),
+            };
             match contact {
                 Some(contact) => {
                     let revision = record.revision;
@@ -86,6 +150,7 @@ impl State {
         Taken {
             gone: self.find_unused(gone),
             waiting,
+            rescued,
         }
     }
 
@@ -110,6 +175,8 @@ struct Taken {
     gone: Vec<Uuid>,
     /// Changes that wait differently now, or no longer.
     waiting: BTreeSet<Uuid>,
+    /// Contacts that wait now, because the server came with an older copy.
+    rescued: BTreeSet<Uuid>,
 }
 
 impl<D: Device> Client<D> {
@@ -121,10 +188,12 @@ impl<D: Device> Client<D> {
         self.restore_waiting().await?;
         let taken = {
             let mut state = self.state.borrow_mut();
-            let taken = state.take(&records);
+            let keys = state.keys.clone();
+            let taken = state.take(&keys, &records);
             if let Some(meta) = meta {
                 state.cursor = meta.cursor;
                 state.uploads = meta.uploads;
+                state.settled = meta.settled;
             }
             taken
         };
@@ -141,7 +210,7 @@ impl<D: Device> Client<D> {
         if self.check().await? != Access::Unlocked {
             return Err(ClientError::Locked);
         }
-        if self.pull().await? {
+        if self.pull().await? && !self.is_settled() {
             self.renew().await?;
             self.pull().await?;
         }
@@ -174,8 +243,15 @@ impl<D: Device> Client<D> {
                 // Locked while the answer was on its way.
                 state.key()?;
                 state.cursor = Some(page.cursor);
-                state.take(&page.records)
+                let keys = state.trusted().to_vec();
+                let taken = state.take(&keys, &page.records);
+                if !page.more && !page.outdated {
+                    state.settled = keys.first().map(|keys| keys.kid().to_string());
+                }
+                taken
             };
+            // Before the older copies take their place on the device.
+            self.save_waiting(&taken.rescued).await?;
             let meta = self.meta();
             self.device
                 .save(user_id, &meta, &page.records, anew || cursor.is_none())
@@ -187,6 +263,10 @@ impl<D: Device> Client<D> {
                 return Ok(page.outdated);
             }
         }
+    }
+
+    fn is_settled(&self) -> bool {
+        self.state.borrow().trusted().len() == 1
     }
 
     /// Encrypts with the current key what an earlier one encrypted.
@@ -217,12 +297,14 @@ impl<D: Device> Client<D> {
             }
             for record in page.records {
                 after = after.max(record.revision);
-                let contact = record
+                let version = record
                     .body
                     .as_ref()
                     .and_then(|body| open(&keys, record.id, body));
-                let Some(contact) = contact else { continue };
-                let write = to_write(current, record.id, record.revision, Some(&contact))?;
+                let Some(Version { edit, contact }) = version else {
+                    continue;
+                };
+                let write = to_write(current, record.id, record.revision, edit, Some(&contact))?;
                 match self.send_writes(vec![write]).await {
                     // Another device was faster.
                     Err(error) if error.has_code("RECORD_CHANGED") => {}
@@ -261,7 +343,9 @@ impl<D: Device> Client<D> {
                     writes
                         .iter()
                         .map(|write| {
-                            to_write(&keys, write.id, write.revision, write.contact.as_ref())
+                            let edit = state.edit(write.id) + 1;
+                            let contact = write.contact.as_ref();
+                            to_write(&keys, write.id, write.revision, edit, contact)
                         })
                         .collect::<Outcome<Vec<_>>>()?,
                 ),
@@ -302,7 +386,11 @@ impl<D: Device> Client<D> {
             })
             .collect();
         let user_id = self.user_id()?;
-        let taken = self.state.borrow_mut().take(&records);
+        let taken = {
+            let mut state = self.state.borrow_mut();
+            let keys = state.keys.clone();
+            state.take(&keys, &records)
+        };
         let meta = self.meta();
         self.device.save(user_id, &meta, &records, false).await?;
         self.save_waiting(&taken.waiting).await?;
