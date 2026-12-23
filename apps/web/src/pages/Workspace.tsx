@@ -9,6 +9,7 @@ import { RelationshipMap } from "@web/contacts/RelationshipMap";
 import { ReviewBanner } from "@web/contacts/ReviewBanner";
 import { SearchBox, type SearchState } from "@web/contacts/SearchBox";
 import { SelectionBar } from "@web/contacts/SelectionBar";
+import { SortMenu } from "@web/contacts/SortMenu";
 import { AddLabel } from "@web/dialogs/AddLabel";
 import { AddRelationship } from "@web/dialogs/AddRelationship";
 import { Confirm, type Question } from "@web/dialogs/Confirm";
@@ -28,8 +29,6 @@ import type { Changes, Contact, Duplicate, Filters, Link, StoredLink } from "@we
 import { message, useRead, useVault } from "@web/vault";
 import {
   Archive,
-  ArrowDownAZ,
-  ArrowUpAZ,
   CircleHelp,
   CloudOff,
   Columns3,
@@ -355,7 +354,6 @@ export function Workspace({
     ["Sign Out", LogOut, askSignOut],
   ];
   const directory = page === "contacts" || (page === "review" && !phone);
-  const DirectionIcon = preferences.descending ? ArrowUpAZ : ArrowDownAZ;
 
   function content() {
     if (vault.error || vault.loading || !results.length)
@@ -493,14 +491,7 @@ export function Workspace({
               phone={phone}
               more={() => setPopup("filters")}
             />
-            <button
-              type="button"
-              className="chip desktop-only"
-              onClick={() => set("descending", !preferences.descending)}
-            >
-              <DirectionIcon />
-              {preferences.descending ? "Z to A" : "A to Z"}
-            </button>
+            <SortMenu {...{ preferences, set }} />
             <span className="desktop-only">{switcher(VIEWS)}</span>
           </div>
           <div className={view === "List" && results.length ? "sheet panel" : "sheet"}>

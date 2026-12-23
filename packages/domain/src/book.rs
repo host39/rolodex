@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
 
+use jiff::Timestamp;
 use jiff::civil::Date;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -11,10 +12,19 @@ use crate::error::{ContactError, Outcome, invalid, require};
 use crate::filters::{Filters, Matcher};
 use crate::text::fold;
 
+/// When a contact was added and last edited, by the clocks of the devices. This is only for people
+/// to look at, and never decides which version counts.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct Times {
+    pub added: Timestamp,
+    pub edited: Timestamp,
+}
+
 /// A contact with the revision that the server has of it.
-#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Entry {
     pub revision: i64,
+    pub times: Times,
     pub contact: Contact,
 }
 
@@ -81,17 +91,27 @@ impl Book {
         }
     }
 
+    /// The times of a contact that is stored now.
+    pub fn times(&self, id: Uuid, now: Timestamp) -> Times {
+        let before = self.entries.get(&id);
+        Times {
+            added: before.map_or(now, |entry| entry.times.added),
+            edited: now,
+        }
+    }
+
     /// Matching contacts by name. `days` is how far [`Filters::upcoming`] looks ahead.
     pub fn search(
         &self,
         filters: &Filters,
+        now: Timestamp,
         today: Date,
         days: u32,
     ) -> Outcome<Vec<(Uuid, &Entry)>> {
-        let matcher = Matcher::new(filters, today, days.min(MAX_WINDOW))?;
+        let matcher = Matcher::new(filters, now, today, days.min(MAX_WINDOW))?;
         let mut found: Vec<_> = self
             .entries()
-            .filter(|(_, entry)| matcher.matches(&entry.contact))
+            .filter(|(_, entry)| matcher.matches(entry))
             .collect();
         found.sort_by_cached_key(|(id, entry)| (fold(&entry.contact.name), *id));
         Ok(found)

@@ -5,7 +5,7 @@
 use std::collections::BTreeSet;
 
 use rolodex_contracts::{MAX_WRITES, RecordState, RecordWrite};
-use rolodex_domain::{Contact, Entry, Write};
+use rolodex_domain::{Contact, Entry, Times};
 use serde::Serialize;
 use serde_json::{Map, Value};
 use uuid::Uuid;
@@ -15,7 +15,7 @@ use crate::device::Device;
 use crate::error::{ClientError, Outcome};
 use crate::files::random_id;
 use crate::state::{Client, State};
-use crate::sync::{Version, open, to_write};
+use crate::sync::{Change, Version, open, to_write};
 
 /// How often sending starts again because another device was faster.
 const ATTEMPTS: u32 = 3;
@@ -37,7 +37,7 @@ pub(crate) struct Waiting {
 struct Theirs {
     revision: i64,
     edit: i64,
-    contact: Option<Contact>,
+    contact: Option<(Times, Contact)>,
 }
 
 /// A contact that this and another device changed. Both sides only have the fields that differ,
@@ -64,6 +64,12 @@ pub(crate) enum Meeting {
     Take,
     /// The change stays, and the book with it.
     Keep,
+}
+
+impl Theirs {
+    fn contact(&self) -> Option<&Contact> {
+        self.contact.as_ref().map(|(_, contact)| contact)
+    }
 }
 
 impl Waiting {
@@ -94,8 +100,12 @@ impl Waiting {
 }
 
 impl State {
+    fn entry(&self, id: Uuid) -> Option<&Entry> {
+        self.book.get(id).ok()
+    }
+
     fn mine(&self, id: Uuid) -> Option<&Contact> {
-        self.book.get(id).ok().map(|entry| &entry.contact)
+        self.entry(id).map(|entry| &entry.contact)
     }
 
     /// Looks at a record before the book takes it over. Collects in `changed` whatever the device
@@ -137,7 +147,7 @@ impl State {
         waiting.theirs = Some(Theirs {
             revision: record.revision,
             edit,
-            contact: contact.cloned(),
+            contact: version.map(|version| (version.times, version.contact.clone())),
         });
         self.changes += 1;
         Meeting::Keep
@@ -160,7 +170,7 @@ impl State {
             waiting.theirs = Some(Theirs {
                 revision: record.revision,
                 edit,
-                contact: Some(version.contact.clone()),
+                contact: Some((version.times, version.contact.clone())),
             });
         }
         self.waiting.insert(record.id, waiting);
@@ -173,8 +183,8 @@ impl State {
         if let Some(waiting) = self.waiting.get_mut(&id) {
             waiting.revision = revision;
         }
-        if let Some(contact) = self.mine(id).cloned() {
-            self.book.insert(id, Entry { revision, contact });
+        if let Some(entry) = self.entry(id).cloned() {
+            self.book.insert(id, Entry { revision, ..entry });
         }
         self.changes += 1;
     }
@@ -209,7 +219,7 @@ impl State {
         for (id, waiting) in ready.take(MAX_WRITES) {
             let contact = self.mine(*id).cloned();
             let edit = waiting.known + 1;
-            let write = to_write(&keys, *id, waiting.revision, edit, contact.as_ref())?;
+            let write = to_write(&keys, *id, waiting.revision, edit, self.entry(*id))?;
             length += write.body.as_ref().map_or(0, |body| body.sealed.len());
             if length > BATCH && !batch.is_empty() {
                 break;
@@ -222,9 +232,9 @@ impl State {
     /// The fields in which both sides differ.
     fn describe(&self, id: Uuid, theirs: &Theirs) -> Outcome<Conflict> {
         let mine = self.mine(id);
-        let name = mine.or(theirs.contact.as_ref()).map(|one| one.name.clone());
+        let name = mine.or(theirs.contact()).map(|one| one.name.clone());
         let mut mine = mine.map(to_fields).transpose()?;
-        let mut other = theirs.contact.as_ref().map(to_fields).transpose()?;
+        let mut other = theirs.contact().map(to_fields).transpose()?;
         if let (Some(mine), Some(other)) = (&mut mine, &mut other) {
             let before = mine.clone();
             mine.retain(|field, value| other.get(field) != Some(value));
@@ -265,9 +275,7 @@ impl<D: Device> Client<D> {
             let version = body.as_ref().and_then(|body| open(&state.keys, id, body));
             let known = version.as_ref().map_or(0, |version| version.edit - 1);
             match version {
-                Some(Version { contact, .. }) => {
-                    state.book.insert(id, Entry { revision, contact });
-                }
+                Some(version) => state.book.insert(id, version.into_entry(revision)),
                 // It stays on the device, for when its key is there.
                 None if body.is_some() => {
                     state.unreadable.insert(id);
@@ -295,7 +303,7 @@ impl<D: Device> Client<D> {
                 match state.waiting.get(id) {
                     Some(one) => {
                         let edit = one.known + 1;
-                        kept.push(to_write(&keys, *id, one.revision, edit, state.mine(*id))?);
+                        kept.push(to_write(&keys, *id, one.revision, edit, state.entry(*id))?);
                     }
                     None => settled.push(*id),
                 }
@@ -306,26 +314,26 @@ impl<D: Device> Client<D> {
     }
 
     /// Keeps changes here until the server can be reached.
-    pub(crate) async fn wait(&self, writes: Vec<Write>) -> Outcome<()> {
+    pub(crate) async fn wait(&self, changes: Vec<Change>) -> Outcome<()> {
         let mut ids = BTreeSet::new();
         let gone = {
             let mut state = self.state.borrow_mut();
-            let before: BTreeSet<Uuid> = writes
+            let before: BTreeSet<Uuid> = changes
                 .iter()
-                .filter_map(|write| state.mine(write.id))
+                .filter_map(|change| state.mine(change.id))
                 .flat_map(Contact::file_ids)
                 .collect();
-            for Write {
+            for Change {
                 id,
                 revision,
-                contact,
-            } in writes
+                entry,
+            } in changes
             {
                 ids.insert(id);
                 let known = state.edit(id);
                 let is_new = revision == 0;
-                match contact {
-                    Some(contact) => state.book.insert(id, Entry { revision, contact }),
+                match entry {
+                    Some(entry) => state.book.insert(id, entry),
                     None => {
                         state.book.remove(id);
                         // The server never had it.
@@ -414,19 +422,19 @@ impl<D: Device> Client<D> {
                 }
             }
             let mut state = self.state.borrow_mut();
-            let Some(mut contact) = state.mine(write.id).filter(|_| !gone.is_empty()).cloned()
+            let Some(mut entry) = state.entry(write.id).filter(|_| !gone.is_empty()).cloned()
             else {
                 continue;
             };
-            let files = [&mut contact.photos, &mut contact.attachments];
+            let files = [&mut entry.contact.photos, &mut entry.contact.attachments];
             for files in files {
                 files.retain(|file| !gone.contains(&file.id));
                 for file in files {
                     file.preview = file.preview.filter(|id| !gone.contains(id));
                 }
             }
-            let revision = write.revision;
-            state.book.insert(write.id, Entry { revision, contact });
+            entry.revision = write.revision;
+            state.book.insert(write.id, entry);
             state.changes += 1;
             if let Some(waiting) = state.waiting.get_mut(&write.id) {
                 waiting.become_change();
@@ -447,8 +455,8 @@ impl<D: Device> Client<D> {
             let Some(theirs) = state.waiting.get_mut(&id).and_then(|one| one.theirs.take()) else {
                 return Ok(());
             };
-            let mine = state.mine(id).cloned();
-            let files = mine.as_ref().map(Contact::file_ids).unwrap_or_default();
+            let files = state.mine(id).map(Contact::file_ids).unwrap_or_default();
+            let mine = state.entry(id).cloned();
             let revision = theirs.revision;
             state.changes += 1;
             match (theirs.contact, mine) {
@@ -458,13 +466,15 @@ impl<D: Device> Client<D> {
                     state.waiting.remove(&id);
                     state.book.remove(id);
                     let uploads = &state.uploads;
-                    mine.photos.retain(|file| uploads.contains(&file.id));
-                    mine.attachments.retain(|file| uploads.contains(&file.id));
+                    let contact = &mut mine.contact;
+                    contact.photos.retain(|file| uploads.contains(&file.id));
+                    contact
+                        .attachments
+                        .retain(|file| uploads.contains(&file.id));
                     let id = random_id();
-                    let revision = 0;
-                    let contact = mine;
-                    state.book.insert(id, Entry { revision, contact });
-                    state.waiting.insert(id, Waiting::new(revision, 0));
+                    mine.revision = 0;
+                    state.book.insert(id, mine);
+                    state.waiting.insert(id, Waiting::new(0, 0));
                     ids.insert(id);
                 }
                 (_, _) if keep_mine => {
@@ -476,9 +486,14 @@ impl<D: Device> Client<D> {
                 (contact, _) => {
                     state.waiting.remove(&id);
                     match contact {
-                        Some(contact) => {
+                        Some((times, contact)) => {
                             state.edits.insert(id, theirs.edit);
-                            state.book.insert(id, Entry { revision, contact });
+                            let entry = Entry {
+                                revision,
+                                times,
+                                contact,
+                            };
+                            state.book.insert(id, entry);
                         }
                         None => state.book.remove(id),
                     }

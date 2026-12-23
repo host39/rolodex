@@ -4,7 +4,7 @@ import { Dialog } from "@web/components/Dialog";
 import { useStep } from "@web/components/Form";
 import { Avatar, ContactActions, Labels, StarButton } from "@web/components/Person";
 import { RelationshipGraph } from "@web/contacts/RelationshipGraph";
-import { entryKey, firstName, job, longDate, possessive } from "@web/format";
+import { dayOf, entryKey, firstName, job, longDate, possessive } from "@web/format";
 import { saveFile } from "@web/shell";
 import type { Changes, Contact, Link } from "@web/types";
 import {
@@ -140,6 +140,9 @@ function Overview({
         value={Boolean(data.phone_sync)}
         toggle={(phone_sync) => update({ phone_sync })}
       />
+      <p>
+        Added {longDate(dayOf(contact.added))} · Last Edited {longDate(dayOf(contact.edited))}
+      </p>
     </>
   );
 }

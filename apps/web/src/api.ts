@@ -174,14 +174,15 @@ export const keys = {
   countUnreadable: () => run((client) => client.countUnreadable()),
 };
 
-function toFilters({ q = [], birthdayMonth, ...filters }: Filters, archived: boolean) {
-  const flags = ["starred", "phone_sync", "hasPhoto", "upcoming"] as const;
+function toFilters({ q = [], birthdayMonth, lastEdited, ...filters }: Filters, archived: boolean) {
+  const flags = ["starred", "phone_sync", "hasPhoto", "hasBirthday", "upcoming"] as const;
   return JSON.stringify({
     ...filters,
     ...Object.fromEntries(
       flags.flatMap((flag) => (filters[flag] ? [[flag, filters[flag][0] === "true"]] : []))
     ),
     birthdayMonth: birthdayMonth && Number(birthdayMonth[0]),
+    lastEdited: lastEdited?.[0],
     q: q.join(" "),
     archived,
   });

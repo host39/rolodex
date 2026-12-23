@@ -54,6 +54,31 @@ test("searches and filters", async ({ page }) => {
   await expect(page.getByRole("button", { name: "Open Dana Reed" })).toBeVisible();
 });
 
+test("sorts and filters by when contacts were added and edited", async ({ page }) => {
+  // The jump in time would lock the page.
+  await page.addInitScript(() =>
+    localStorage.setItem("rolodex.preferences", JSON.stringify({ lockAfter: 0 }))
+  );
+  await start(page);
+  const names = page.locator("[data-contact] .name");
+  await page.clock.setFixedTime(Date.now() + 40 * 24 * 60 * 60 * 1000);
+  await press(page, "New Contact");
+  await page.getByLabel("First Name").fill("Zoe");
+  await press(page, "Save Contact");
+  await expect(dialog(page, "Zoe").getByText(/^Added .* · Last Edited/)).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(names.last()).toHaveText("Zoe");
+  await press(page, "A to Z");
+  await press(page, "Recently Added");
+  await expect(names).toHaveText([/^Charlie Lake/, "Zoe", "Dana R", "Dana Reed"]);
+
+  await press(page, "More Filters");
+  const more = dialog(page, "More Filters");
+  await more.getByLabel("Last Edited").selectOption("Past Week");
+  await press(more, "Show 1 Contact");
+  await expect(names).toHaveText(["Zoe"]);
+});
+
 test("labels a selection and merges only after a choice", async ({ page }) => {
   await start(page);
   await page.getByRole("checkbox", { name: "Select Dana Reed" }).check();

@@ -100,6 +100,9 @@ export interface ComingUp {
 export interface Contact {
   id: string;
   revision: number;
+  /** Times such as `2025-12-31T23:59:59Z`. */
+  added: string;
+  edited: string;
   data: ContactData;
   /** The file with its picture. */
   photo?: string;
@@ -136,7 +139,15 @@ export interface Facet {
 export type FacetKey = "met" | "tag" | "relationship" | "employer" | "city" | "hasCustom";
 
 export type FilterKey =
-  FacetKey | "starred" | "upcoming" | "birthdayMonth" | "phone_sync" | "hasPhoto" | "q";
+  | FacetKey
+  | "starred"
+  | "upcoming"
+  | "hasBirthday"
+  | "birthdayMonth"
+  | "lastEdited"
+  | "phone_sync"
+  | "hasPhoto"
+  | "q";
 
 export type Filters = { [Key in FilterKey]?: string[] };
 

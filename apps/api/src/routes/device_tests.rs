@@ -9,6 +9,7 @@ use axum::body::Body;
 use axum::http::Request as HttpRequest;
 use http_body_util::BodyExt;
 use jiff::civil::{Date, date};
+use jiff::{Timestamp, ToSpan};
 use rolodex_client::{
     Access, Answer, Client, ClientError, Device, DeviceError, Meta, Request, Secret,
     create_recovery_key,
@@ -39,6 +40,7 @@ struct Machine {
     records: Rc<RefCell<BTreeMap<Uuid, RecordState>>>,
     waiting: Rc<RefCell<BTreeMap<Uuid, RecordWrite>>>,
     files: Rc<RefCell<BTreeMap<Uuid, KeptFile>>>,
+    clock: Rc<Cell<Timestamp>>,
     /// Everything that was sent, received or kept.
     seen: Rc<RefCell<Vec<u8>>>,
     /// Requests until the connection breaks, and whether that one still reaches the server.
@@ -56,6 +58,7 @@ impl Machine {
             records: Rc::default(),
             waiting: Rc::default(),
             files: Rc::default(),
+            clock: Rc::default(),
             seen: Rc::default(),
             breaks: Rc::default(),
             pretends: Rc::default(),
@@ -175,6 +178,10 @@ impl Device for Machine {
         }
         *self.meta.borrow_mut() = Some(meta.clone());
         Ok(())
+    }
+
+    fn now(&self) -> Timestamp {
+        self.clock.get()
     }
 
     async fn load_waiting(&self, _: Uuid) -> Result<Vec<RecordWrite>, DeviceError> {
@@ -564,6 +571,45 @@ async fn join(app: &Router) -> (Machine, Client<Machine>) {
     client.unlock_with_session().await.expect("unlocked");
     client.sync().await.expect("synced");
     (machine, client)
+}
+
+#[sqlx::test(migrations = false)]
+#[ignore = "requires Postgres; see the local checks in CLAUDE.md"]
+async fn a_contact_keeps_when_it_was_added_and_edited(db: DbPool) {
+    migrate::prepare(&db, true).await.expect("migrated");
+    let app = app_on(db).await;
+    let (machine, phone, _) = start(&app).await;
+    let added: Timestamp = "2021-03-04T05:06:07Z".parse().expect("a time");
+    machine.clock.set(added);
+    let (grace, revision) = add(&phone, "Grace").await;
+
+    // One edit reaches the server at once, and the other one waits.
+    let edited = added + 48.hours();
+    machine.clock.set(edited);
+    let change = fields(json!({ "work": "Admiral" }));
+    let changed = phone.update_contact(grace, revision, change, TODAY).await;
+    let changed = changed.expect("changed");
+    assert_eq!((changed.added, changed.edited), (added, edited));
+    let later = edited + 1.hour();
+    machine.clock.set(later);
+    machine.breaks.set(OFFLINE);
+    let change = fields(json!({ "work": "Teacher" }));
+    let changed = phone.update_contact(grace, changed.revision, change, TODAY);
+    assert_eq!(changed.await.expect("kept here").edited, later);
+    machine.breaks.set(None);
+    phone.sync().await.expect("sent");
+
+    let (_, laptop) = join(&app).await;
+    let seen = laptop.read_contact(grace).expect("arrived");
+    assert_eq!((seen.added, seen.edited), (added, later));
+    let search = |wanted: &str| {
+        let filters = serde_json::from_value(json!({ "lastEdited": wanted })).expect("filters");
+        phone.search(&filters, TODAY, 30).expect("unlocked").len()
+    };
+    assert_eq!((search("pastWeek"), search("overYearAgo")), (1, 0));
+    machine.clock.set(later + (24 * 400).hours());
+    assert_eq!((search("pastWeek"), search("overYearAgo")), (0, 1));
+    assert!(!machine.has_seen("2021-03"), "times are encrypted");
 }
 
 const OFFLINE: Option<(usize, bool)> = Some((0, false));

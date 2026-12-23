@@ -3,11 +3,12 @@
 
 use std::collections::{BTreeSet, HashSet};
 
+use jiff::Timestamp;
 use rolodex_contracts::{
     AcceptedWrite, MAX_SEALED, OutdatedResponse, RecordState, RecordWrite, RecordsResponse, Sealed,
     WriteRequest, WriteResponse,
 };
-use rolodex_domain::{Contact, ContactError, Entry, Write};
+use rolodex_domain::{Contact, ContactError, Entry, Times, Write};
 use rsauth::vault::{Envelope, Keys, OsRandom};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -28,17 +29,32 @@ pub(crate) struct Version {
     /// Goes up with each change, so that an older copy is noticed. The server could give any
     /// revision to it.
     pub edit: i64,
+    #[serde(flatten)]
+    pub times: Times,
     pub contact: Contact,
 }
 
 #[derive(Serialize)]
 struct NewVersion<'a> {
     edit: i64,
+    #[serde(flatten)]
+    times: Times,
     contact: &'a Contact,
 }
 
-fn seal(keys: &Keys, id: Uuid, edit: i64, contact: &Contact) -> Outcome<Sealed> {
-    let version = NewVersion { edit, contact };
+/// A [`Write`] with its times.
+pub(crate) struct Change {
+    pub id: Uuid,
+    pub revision: i64,
+    pub entry: Option<Entry>,
+}
+
+fn seal(keys: &Keys, id: Uuid, edit: i64, entry: &Entry) -> Outcome<Sealed> {
+    let version = NewVersion {
+        edit,
+        times: entry.times,
+        contact: &entry.contact,
+    };
     let Envelope { kid, sealed, .. } =
         keys.seal_value(&mut OsRandom, RECORD_LABEL, KIND, &id.to_string(), &version)?;
     if sealed.len() > MAX_SEALED {
@@ -46,6 +62,16 @@ fn seal(keys: &Keys, id: Uuid, edit: i64, contact: &Contact) -> Outcome<Sealed> 
         return Err(ContactError::Invalid(reason.to_owned()).into());
     }
     Ok(Sealed { kid, sealed })
+}
+
+impl Version {
+    pub fn into_entry(self, revision: i64) -> Entry {
+        Entry {
+            revision,
+            times: self.times,
+            contact: self.contact,
+        }
+    }
 }
 
 /// The key that made something, if it is one of these.
@@ -70,15 +96,15 @@ pub(crate) fn to_write(
     id: Uuid,
     revision: i64,
     edit: i64,
-    contact: Option<&Contact>,
+    entry: Option<&Entry>,
 ) -> Outcome<RecordWrite> {
     Ok(RecordWrite {
         id,
         revision,
-        body: contact
-            .map(|contact| seal(keys, id, edit, contact))
-            .transpose()?,
-        files: contact.map(Contact::file_ids).unwrap_or_default(),
+        body: entry.map(|entry| seal(keys, id, edit, entry)).transpose()?,
+        files: entry
+            .map(|entry| entry.contact.file_ids())
+            .unwrap_or_default(),
     })
 }
 
@@ -91,6 +117,24 @@ impl State {
             &self.keys[..1]
         } else {
             &self.keys
+        }
+    }
+
+    fn stamp(&self, write: Write, now: Timestamp) -> Change {
+        let Write {
+            id,
+            revision,
+            contact,
+        } = write;
+        let times = self.book.times(id, now);
+        Change {
+            id,
+            revision,
+            entry: contact.map(|contact| Entry {
+                revision,
+                times,
+                contact,
+            }),
         }
     }
 
@@ -124,22 +168,22 @@ impl State {
                 rescued.insert(record.id);
                 continue;
             }
-            let edit = version.as_ref().map(|version| version.edit);
-            let contact = version.map(|version| version.contact);
-            let after = contact.as_ref().map(Contact::file_ids).unwrap_or_default();
+            let after = version
+                .as_ref()
+                .map(|version| version.contact.file_ids())
+                .unwrap_or_default();
             gone.extend(before.into_iter().filter(|id| !after.contains(id)));
             self.changes += 1;
             self.unreadable.remove(&record.id);
-            match edit {
-                Some(edit) => self.edits.insert(record.id, edit.max(self.edit(record.id))),
-                None => self.edits.remove(&record.id),
-            };
-            match contact {
-                Some(contact) => {
-                    let revision = record.revision;
-                    self.book.insert(record.id, Entry { revision, contact });
+            match version {
+                Some(version) => {
+                    let edit = version.edit.max(self.edit(record.id));
+                    self.edits.insert(record.id, edit);
+                    self.book
+                        .insert(record.id, version.into_entry(record.revision));
                 }
                 None => {
+                    self.edits.remove(&record.id);
                     self.book.remove(record.id);
                     if record.body.is_some() {
                         self.unreadable.insert(record.id);
@@ -301,10 +345,12 @@ impl<D: Device> Client<D> {
                     .body
                     .as_ref()
                     .and_then(|body| open(&keys, record.id, body));
-                let Some(Version { edit, contact }) = version else {
+                let Some(version) = version else {
                     continue;
                 };
-                let write = to_write(current, record.id, record.revision, edit, Some(&contact))?;
+                let (edit, revision) = (version.edit, record.revision);
+                let entry = version.into_entry(revision);
+                let write = to_write(current, record.id, revision, edit, Some(&entry))?;
                 match self.send_writes(vec![write]).await {
                     // Another device was faster.
                     Err(error) if error.has_code("RECORD_CHANGED") => {}
@@ -328,37 +374,44 @@ impl<D: Device> Client<D> {
     /// Stores all of the writes or none, first on the server and then here. Without a connection
     /// they wait here.
     pub(crate) async fn store(&self, writes: Vec<Write>) -> Outcome<()> {
-        let sealed = {
+        let now = self.device.now();
+        let (changes, sealed) = {
             let state = self.state.borrow();
             let keys = state.key()?;
-            let waits = |write: &Write| state.waiting.contains_key(&write.id);
+            let changes: Vec<Change> = writes
+                .into_iter()
+                .map(|write| state.stamp(write, now))
+                .collect();
+            let waits = |change: &Change| state.waiting.contains_key(&change.id);
             // A file can wait although the connection is back.
-            let files = writes.iter().filter_map(|write| write.contact.as_ref());
-            let has_upload = files
-                .flat_map(Contact::file_ids)
+            let has_upload = changes
+                .iter()
+                .filter_map(|change| change.entry.as_ref())
+                .flat_map(|entry| entry.contact.file_ids())
                 .any(|id| state.uploads.contains(&id));
-            match has_upload || writes.iter().any(waits) {
+            let sealed = match has_upload || changes.iter().any(waits) {
                 true => None,
                 false => Some(
-                    writes
+                    changes
                         .iter()
-                        .map(|write| {
-                            let edit = state.edit(write.id) + 1;
-                            let contact = write.contact.as_ref();
-                            to_write(&keys, write.id, write.revision, edit, contact)
+                        .map(|change| {
+                            let edit = state.edit(change.id) + 1;
+                            let entry = change.entry.as_ref();
+                            to_write(&keys, change.id, change.revision, edit, entry)
                         })
                         .collect::<Outcome<Vec<_>>>()?,
                 ),
-            }
+            };
+            (changes, sealed)
         };
         let Some(sealed) = sealed else {
-            self.wait(writes).await?;
+            self.wait(changes).await?;
             return self.send_or_wait().await;
         };
         match self.send_writes(sealed.clone()).await {
             Ok(accepted) => self.keep(sealed, &accepted).await,
             // If only the answer got lost, the next sync finds the same on the server.
-            Err(ClientError::Unreachable) => self.wait(writes).await,
+            Err(ClientError::Unreachable) => self.wait(changes).await,
             Err(error) if error.has_code("RECORD_CHANGED") => {
                 self.sync().await?;
                 Err(ContactError::Stale.into())

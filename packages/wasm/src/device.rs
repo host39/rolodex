@@ -1,3 +1,4 @@
+use jiff::Timestamp;
 use rolodex_client::{Answer, Device, DeviceError, Meta, Request};
 use rolodex_contracts::{RecordState, RecordWrite};
 use serde::Serialize;
@@ -184,6 +185,10 @@ impl Device for Browser {
             .save(&user_id.to_string(), &meta, &records, anew)
             .await
             .map_err(fail)
+    }
+
+    fn now(&self) -> Timestamp {
+        Timestamp::from_millisecond(js_sys::Date::now() as i64).unwrap_or_default()
     }
 
     async fn load_waiting(&self, user_id: Uuid) -> Result<Vec<RecordWrite>, DeviceError> {
