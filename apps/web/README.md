@@ -19,6 +19,7 @@ The web app that the server delivers. It downloads encrypted contacts, opens the
 - Select several contacts to label, export or archive them, or to choose them for the phone.
 - Import previews a JSON, CSV or vCard file before writing. Exports are not encrypted and need a confirmation.
 - Duplicate review shows what a merge adds and keeps. Merging fills in the first contact, moves links that pointed at the other one, and archives the other one.
+- Review also finds probable mistakes: Phone Sync without a number, an email address that cannot be one, a birthday in the future, a link to a deleted contact, and a label that most contacts spell differently. The last two are put right with one button.
 - Review also takes a suggestion from [an assistant](../dap/README.md#assistant) as JSON and compares it with the contact. Nothing changes until you use it.
 - Press `?` for the keyboard shortcuts.
 

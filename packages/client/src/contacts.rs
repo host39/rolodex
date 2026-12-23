@@ -5,9 +5,9 @@ use std::collections::{BTreeMap, HashMap};
 use jiff::Timestamp;
 use jiff::civil::Date;
 use rolodex_domain::{
-    Changes, Connection, Contact, ContactEntry, Duplicate, Facets, Filters, Occurrence, PAIRS,
-    Question, Shared, View, answer, caller_name, connect, duplicates, facets, merge, plan_merge,
-    read_proposal, upcoming_dates,
+    Changes, Connection, Contact, ContactEntry, Duplicate, Facets, Filters, Fix, Occurrence, PAIRS,
+    Question, Shared, View, answer, caller_name, connect, duplicates, facets, fixes, merge,
+    plan_merge, read_proposal, upcoming_dates,
 };
 use serde::Serialize;
 use serde_json::{Map, Value};
@@ -73,6 +73,7 @@ pub struct Overview {
     pub links: HashMap<Uuid, Vec<Connection>>,
     pub facets: Facets,
     pub duplicates: Vec<Duplicate>,
+    pub fixes: Vec<Fix>,
     pub views: Vec<SavedView>,
     pub relationship_pairs: [(&'static str, &'static str); PAIRS.len()],
 }
@@ -122,7 +123,7 @@ impl State {
 }
 
 impl<D: Device> Client<D> {
-    pub fn read_overview(&self) -> Outcome<Overview> {
+    pub fn read_overview(&self, today: Date) -> Outcome<Overview> {
         let state = self.state.borrow();
         state.key()?;
         let book = &state.book;
@@ -135,6 +136,7 @@ impl<D: Device> Client<D> {
             links: connect(book.active()),
             facets: facets(book.active().map(|(_, entry)| entry.contact)),
             duplicates: duplicates(book),
+            fixes: fixes(book, today),
             views: book
                 .views()
                 .into_iter()

@@ -2,7 +2,7 @@ import { duplicates, keys, proposals } from "@web/api";
 import { Failure, IconButton, Tabs } from "@web/components/Controls";
 import { DropFile } from "@web/components/DropFile";
 import { Avatar } from "@web/components/Person";
-import { entry, fieldLabel, fieldText, filterHeading, job } from "@web/format";
+import { entry, fieldLabel, fieldText, filterHeading, job, plural } from "@web/format";
 import { readText } from "@web/media";
 import type {
   Changes,
@@ -10,14 +10,15 @@ import type {
   Contact,
   ContactData,
   Duplicate,
+  Fix,
   ProposalPreview,
   ViewChanges,
 } from "@web/types";
-import { message, useRead } from "@web/vault";
+import { message, useRead, type Vault } from "@web/vault";
 import { ArrowLeftRight, Briefcase, type LucideIcon, Mail, Phone } from "lucide-react";
 import { useCallback, useState } from "react";
 
-const TABS = ["Suggestions", "Duplicates", "Conflicts"] as const;
+const TABS = ["Suggestions", "Duplicates", "Fix", "Conflicts"] as const;
 const MAX_PROPOSAL = 8 * 1024;
 
 export const pairKey = ({ left, right }: Duplicate) => [left, right].sort().join(" ");
@@ -134,6 +135,85 @@ function Pair({
 }
 
 /** What this device changed without a connection, next to what another device made of it. */
+function Fixes({
+  fixes,
+  people,
+  edit,
+  update,
+}: {
+  fixes: Fix[];
+  people: Map<string, Contact>;
+  edit: (id: string) => void;
+  update: Vault["updateEach"];
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const ready = fixes.filter(({ changes }) => changes);
+  async function use(chosen: Fix[]) {
+    setBusy(true);
+    setError("");
+    // A contact with several problems is saved once.
+    const changes = new Map<string, Changes>();
+    for (const fix of chosen) changes.set(fix.id, { ...changes.get(fix.id), ...fix.changes });
+    const group = [...changes.keys()].flatMap((id) => people.get(id) ?? []);
+    try {
+      await update(
+        group,
+        ({ id }) => changes.get(id) ?? {},
+        () => {}
+      );
+    } catch (reason) {
+      setError(message(reason));
+    } finally {
+      setBusy(false);
+    }
+  }
+  if (!fixes.length) return <p>Nothing to Fix</p>;
+  return (
+    <fieldset disabled={busy}>
+      <table>
+        <thead>
+          <tr>
+            <th>Contact</th>
+            <th>Problem</th>
+            <th className="hidden">Action</th>
+          </tr>
+        </thead>
+        <tbody>
+          {fixes.map((fix) => (
+            <tr key={fix.id + fix.problem + fix.found}>
+              <td>
+                <strong>{people.get(fix.id)?.data.name}</strong>
+              </td>
+              <td>
+                {fix.problem}
+                {fix.found && <small>{fix.found}</small>}
+              </td>
+              <td>
+                <button
+                  type="button"
+                  className="button"
+                  onClick={() => (fix.changes ? use([fix]) : edit(fix.id))}
+                >
+                  {fix.changes ? "Fix" : "Edit"}
+                </button>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {ready.length > 1 && (
+        <footer>
+          <button type="button" className="button accent" onClick={() => use(ready)}>
+            Fix {plural(ready.length, "Problem")}
+          </button>
+        </footer>
+      )}
+      <Failure text={error} />
+    </fieldset>
+  );
+}
+
 function sideText(side: Changes | ViewChanges, key: string) {
   if ("filters" in side && key === "filters") return filterHeading(side.filters ?? {});
   return fieldText((side as Changes)[key as keyof ContactData]);
@@ -328,21 +408,29 @@ function Suggestions({ refresh }: { refresh: () => void }) {
 export function Review({
   conflicts,
   pairs,
+  fixes,
   people,
   open,
+  edit,
+  update,
   distinct,
   refresh,
 }: {
   conflicts: Conflict[];
   pairs: Duplicate[];
+  fixes: Fix[];
   people: Map<string, Contact>;
   open: (id: string) => void;
+  edit: (id: string) => void;
+  update: Vault["updateEach"];
   distinct: (pair: Duplicate) => void;
   refresh: () => void;
 }) {
-  const [tab, setTab] = useState<(typeof TABS)[number]>(
-    conflicts.length ? "Conflicts" : pairs.length ? "Duplicates" : "Suggestions"
-  );
+  const [tab, setTab] = useState<(typeof TABS)[number]>(() => {
+    if (conflicts.length) return "Conflicts";
+    if (pairs.length) return "Duplicates";
+    return fixes.length ? "Fix" : "Suggestions";
+  });
   const [chosen, choose] = useState("");
   const [swapped, setSwapped] = useState(false);
   const pair = pairs.find((item) => pairKey(item) === chosen) ?? pairs[0];
@@ -353,9 +441,10 @@ export function Review({
         options={TABS}
         value={tab}
         change={setTab}
-        counts={{ Duplicates: pairs.length, Conflicts: conflicts.length }}
+        counts={{ Duplicates: pairs.length, Fix: fixes.length, Conflicts: conflicts.length }}
       />
       {tab === "Conflicts" && <Conflicts {...{ conflicts, refresh }} />}
+      {tab === "Fix" && <Fixes {...{ fixes, people, edit, update }} />}
       {tab === "Suggestions" && <Suggestions refresh={refresh} />}
       {tab === "Duplicates" && (
         <>

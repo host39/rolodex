@@ -273,7 +273,7 @@ async fn add(client: &Client<Machine>, name: &str) -> (Uuid, i64) {
 }
 
 fn names(client: &Client<Machine>) -> Vec<String> {
-    let overview = client.read_overview().expect("unlocked");
+    let overview = client.read_overview(TODAY).expect("unlocked");
     let names = overview.records.into_iter().map(|record| record.data.name);
     names.collect()
 }
@@ -456,7 +456,11 @@ async fn a_lost_answer_stores_a_contact_once(db: DbPool) {
     assert_eq!(names(&client), ["Grace"]);
     assert_eq!(client.read_unsent().expect("unlocked").count, 0);
     assert_eq!(
-        client.read_overview().expect("unlocked").duplicates.len(),
+        client
+            .read_overview(TODAY)
+            .expect("unlocked")
+            .duplicates
+            .len(),
         0
     );
 }
@@ -471,7 +475,7 @@ async fn a_device_opens_its_copy_without_a_connection(db: DbPool) {
     client.add_passphrase(PASSPHRASE).await.expect("added");
     client.sync().await.expect("synced");
     client.lock();
-    assert_eq!(client.read_overview().err(), Some(ClientError::Locked));
+    assert_eq!(client.read_overview(TODAY).err(), Some(ClientError::Locked));
 
     let session = client.sign_in("ada", PASSWORD).await.expect("signed in");
     let again = machine.client();
@@ -623,7 +627,7 @@ async fn views_reach_other_devices_and_nobody_else(db: DbPool) {
         let view = json!({ "name": name, "filters": { "tag": [label] } });
         serde_json::from_value(view).expect("a view")
     };
-    let views = |client: &Client<Machine>| client.read_overview().expect("unlocked").views;
+    let views = |client: &Client<Machine>| client.read_overview(TODAY).expect("unlocked").views;
     phone
         .save_view(view("Sailing", "Harbor"))
         .await
@@ -631,7 +635,13 @@ async fn views_reach_other_devices_and_nobody_else(db: DbPool) {
     laptop.sync().await.expect("synced");
     assert_eq!(views(&laptop)[0].name, "Sailing");
     assert_eq!(views(&laptop)[0].filters.tag, ["Harbor"]);
-    assert!(laptop.read_overview().expect("unlocked").records.is_empty());
+    assert!(
+        laptop
+            .read_overview(TODAY)
+            .expect("unlocked")
+            .records
+            .is_empty()
+    );
     let dump = dump(&db).await;
     for secret in ["Sailing", "Harbor"] {
         assert!(!dump.contains(secret) && !machine.has_seen(secret));
@@ -869,7 +879,7 @@ async fn another_device_finishes_a_new_key(db: DbPool) {
         .await
         .expect("counted");
         assert_eq!(kids, 1, "step {step}");
-        let overview = other.read_overview().expect("unlocked");
+        let overview = other.read_overview(TODAY).expect("unlocked");
         let photo = overview.records[1].photo.expect("a photo");
         assert_eq!(other.read_file(photo).await.expect("opened"), b"small one");
 

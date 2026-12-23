@@ -205,7 +205,7 @@ const fromFilters = (filters: object): Filters =>
 export const contacts = {
   callerNames: () => read<Record<string, CallerName>>((client) => client.callerNames()),
   async overview() {
-    const overview = await read<Overview>((client) => client.overview());
+    const overview = await read<Overview>((client) => client.overview(today()));
     for (const view of overview.views) view.filters = fromFilters(view.filters);
     return overview;
   },
