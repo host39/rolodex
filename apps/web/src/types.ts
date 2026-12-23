@@ -91,6 +91,12 @@ export interface ContactData {
 /** `null` removes an optional field. */
 export type Changes = { [Key in keyof ContactData]?: ContactData[Key] | null };
 
+export interface Birthday {
+  id: string;
+  name: string;
+  date: string;
+}
+
 export interface ComingUp {
   label: string;
   date: string;

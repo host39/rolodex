@@ -5,6 +5,7 @@ import { createCredential, readCredential } from "@web/securityKeys";
 import { inApp, secretStore } from "@web/shell";
 import type {
   Access,
+  Birthday,
   CallerName,
   Changes,
   Contact,
@@ -213,6 +214,8 @@ export const contacts = {
     read<Contact[]>((client) =>
       client.search(JSON.stringify(toFilters(filters, archived)), today(), COMING_UP_DAYS)
     ),
+  /** Whose birthday is at most `days` away. */
+  birthdays: (days: number) => read<Birthday[]>((client) => client.birthdays(today(), days)),
   read: (id: string) => read<Contact>((client) => client.read(id)),
   create: (data: Changes) => read<Contact>((client) => client.create(JSON.stringify(data))),
   update: ({ id, revision }: Contact, changes: Changes) =>

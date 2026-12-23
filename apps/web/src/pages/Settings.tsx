@@ -126,6 +126,22 @@ function General({ preferences, set }: { preferences: Preferences; set: SetPrefe
           })}
         </div>
       </div>
+      <Setting name="Birthday Reminders" description="At the Top of Your Contacts">
+        <select
+          aria-label="Birthday Reminders"
+          value={preferences.birthdayReminders}
+          onChange={({ target }) => {
+            set("birthdayReminders", Number(target.value));
+            set("remindedOn", "");
+          }}
+        >
+          <option value={-1}>Off</option>
+          <option value={0}>On the Day</option>
+          <option value={1}>1 Day Before</option>
+          <option value={3}>3 Days Before</option>
+          <option value={7}>7 Days Before</option>
+        </select>
+      </Setting>
       <Toggle
         label="Show the Review Banner"
         description="Only When Something New Needs a Look"

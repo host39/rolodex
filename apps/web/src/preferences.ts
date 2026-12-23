@@ -26,6 +26,10 @@ export interface Preferences {
   descending: boolean;
   starredFirst: boolean;
   columns: Column[];
+  /** Days before a birthday, -1 for never. */
+  birthdayReminders: number;
+  /** The day on which the person closed the reminder. */
+  remindedOn: string;
   reviewBanner: boolean;
   syncNewContacts: boolean;
   /** Minutes without input before the page locks, 0 for never. */
@@ -48,6 +52,8 @@ const DEFAULTS: Preferences = {
   descending: false,
   starredFirst: true,
   columns: ["Phone", "Email", "Work", "Relationship", "Labels"],
+  birthdayReminders: 3,
+  remindedOn: "",
   reviewBanner: true,
   syncNewContacts: false,
   lockAfter: 15,

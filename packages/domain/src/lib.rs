@@ -21,7 +21,7 @@ pub use crate::assistant::{Question, Shared, answer};
 pub use crate::book::{Book, Changes, ContactEntry, Entry, Item, Times, Write};
 pub use crate::caller::{CallerName, caller_name};
 pub use crate::contact::{Contact, Link, MAX_FILE, MAX_FILES, PHOTO_TYPES, StoredFile};
-pub use crate::dates::{MAX_WINDOW, Occurrence, upcoming_dates};
+pub use crate::dates::{Birthday, MAX_WINDOW, Occurrence, birthdays, upcoming_dates};
 pub use crate::error::{ContactError, Outcome};
 pub use crate::filters::{Facet, Facets, Filters, LastEdited, facets};
 pub use crate::fixes::{Fix, fixes};

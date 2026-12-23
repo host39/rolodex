@@ -266,6 +266,10 @@ impl Rolodex {
         write(self.0.read_overview(read_day(today)?))
     }
 
+    pub fn birthdays(&self, today: &str, days: u32) -> Answer<String> {
+        write(self.0.read_birthdays(read_day(today)?, days))
+    }
+
     pub fn search(&self, filters: &str, today: &str, days: u32) -> Answer<String> {
         let filters = read("Filter", filters)?;
         write(self.0.search(&filters, read_day(today)?, days))

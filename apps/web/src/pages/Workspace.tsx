@@ -1,6 +1,7 @@
 import { account, CHANGED, contacts } from "@web/api";
 import { CloseButton, IconButton, Popover } from "@web/components/Controls";
 import { Dialog } from "@web/components/Dialog";
+import { BirthdayBanner } from "@web/contacts/BirthdayBanner";
 import { ContactDrawer, type ContactTab } from "@web/contacts/ContactDrawer";
 import { Directory, groupContacts } from "@web/contacts/Directory";
 import { EmptyList } from "@web/contacts/EmptyList";
@@ -18,7 +19,7 @@ import { FilterSheet, MoreFilters } from "@web/dialogs/MoreFilters";
 import { pairKey, Review } from "@web/dialogs/Review";
 import { Shortcuts } from "@web/dialogs/Shortcuts";
 import { Transfer } from "@web/dialogs/Transfer";
-import { filterHeading, firstName, plural } from "@web/format";
+import { filterHeading, firstName, plural, today } from "@web/format";
 import { Archived } from "@web/pages/Archived";
 import { PhoneTabs } from "@web/pages/PhoneTabs";
 import { Settings } from "@web/pages/Settings";
@@ -502,6 +503,17 @@ export function Workspace({
             <span className="desktop-only">{switcher(VIEWS)}</span>
           </div>
           <div className={view === "List" && results.length ? "sheet panel" : "sheet"}>
+            {view !== "Relationships" &&
+              !filtered &&
+              preferences.birthdayReminders >= 0 &&
+              preferences.remindedOn !== today() && (
+                <BirthdayBanner
+                  days={preferences.birthdayReminders}
+                  records={vault.records}
+                  open={open}
+                  dismiss={() => set("remindedOn", today())}
+                />
+              )}
             {view === "List" &&
               preferences.reviewBanner &&
               !filtered &&
