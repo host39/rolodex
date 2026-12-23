@@ -1,8 +1,9 @@
 import { Popover } from "@web/components/Controls";
 import { FILTER_LABELS, filterText, plural } from "@web/format";
-import type { Facet, FacetKey, FilterKey, Filters, Overview } from "@web/types";
+import type { Facet, FacetKey, FilterKey, Filters, Overview, SavedView } from "@web/types";
 import { useCount } from "@web/vault";
 import {
+  Bookmark,
   Cake,
   ChevronDown,
   Heart,
@@ -23,6 +24,12 @@ export function without(filters: Filters, key: FilterKey): Filters {
 
 export function withValues(filters: Filters, key: FilterKey, values: string[]): Filters {
   return values.length ? { ...filters, [key]: values } : without(filters, key);
+}
+
+/** The saved view with exactly these filters. */
+export function viewOf(views: SavedView[], filters: Filters) {
+  const text = (of: Filters) => JSON.stringify(Object.entries(of).sort());
+  return views.find((view) => text(view.filters) === text(filters));
 }
 
 export const toggled = (values: string[] = [], value: string) =>
@@ -126,6 +133,7 @@ export function FilterBar({
   more: () => void;
 }) {
   const others = (Object.keys(filters) as FilterKey[]).filter((key) => !OWN_CHIP.has(key));
+  const current = viewOf(overview.views, filters);
   const remove = (key: FilterKey) => change(without(filters, key));
   return (
     <div className="filters">
@@ -206,6 +214,18 @@ export function FilterBar({
           {FILTER_LABELS[key]}
           <span className="value">: {filterText(key, filters[key] ?? [])}</span>
           <X />
+        </button>
+      ))}
+      {overview.views.map((view) => (
+        <button
+          type="button"
+          key={view.id}
+          className="chip"
+          aria-pressed={view === current}
+          onClick={() => change(view === current ? {} : view.filters)}
+        >
+          <Bookmark />
+          <span className="value">{view.name}</span>
         </button>
       ))}
       <button type="button" className="chip chip-more" aria-label="More Filters" onClick={more}>

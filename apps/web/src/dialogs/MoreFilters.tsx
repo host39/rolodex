@@ -1,9 +1,10 @@
+import { views } from "@web/api";
 import { Failure, Toggle } from "@web/components/Controls";
 import { Dialog } from "@web/components/Dialog";
-import { CheckList, showText, toggled, withValues } from "@web/contacts/FilterBar";
-import { FILTER_LABELS, FILTER_VALUES, filterText } from "@web/format";
+import { CheckList, showText, toggled, viewOf, withValues } from "@web/contacts/FilterBar";
+import { FILTER_LABELS, FILTER_VALUES, filterHeading, filterText } from "@web/format";
 import type { Facet, FacetKey, FilterKey, Filters, Overview } from "@web/types";
-import { useCount } from "@web/vault";
+import { message, useCount } from "@web/vault";
 import { useId, useState } from "react";
 
 const SEVERAL = "\0several";
@@ -15,17 +16,60 @@ interface Props {
   close: () => void;
 }
 
-function useDraft({ filters, change, close }: Props) {
+function useDraft({ filters, overview, change, close }: Props) {
   const [draft, setDraft] = useState(filters);
+  const [wish, setWish] = useState<{ on?: boolean; name?: string }>({});
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
   const count = useCount(draft);
+  const view = viewOf(overview.views, draft);
+  const on = wish.on ?? Boolean(view);
+  const name = wish.name ?? view?.name ?? filterHeading(draft).slice(0, 64);
+  async function show() {
+    setBusy(true);
+    setError("");
+    try {
+      if (on && Object.keys(draft).length && name !== view?.name) await views.save(name, draft);
+      if (!on && view) await views.remove(view.id);
+      change(draft);
+      close();
+    } catch (reason) {
+      setError(message(reason));
+      setBusy(false);
+    }
+  }
   return {
     draft,
     count,
     set: (key: FilterKey, values: string[]) => setDraft(withValues(draft, key, values)),
-    apply: (next = draft) => {
-      change(next);
+    clear: () => {
+      change({});
       close();
     },
+    show,
+    busy,
+    saveAsView: Object.keys(draft).length > 0 && (
+      <>
+        <Toggle
+          label="Save as a View"
+          description="Shows Up Next to the Filters, Like a Label"
+          value={on}
+          toggle={(on) => setWish({ ...wish, on })}
+        />
+        {on && (
+          <label className="field">
+            Name of the View
+            <input
+              required
+              maxLength={64}
+              value={name}
+              onChange={({ target }) => setWish({ ...wish, name: target.value })}
+            />
+          </label>
+        )}
+        <Failure text={error} />
+      </>
+    ),
   };
 }
 
@@ -93,14 +137,14 @@ function Contains({
 }
 
 export function MoreFilters(props: Props) {
-  const { draft, count, set, apply } = useDraft(props);
+  const { draft, count, set, clear, show, busy, saveAsView } = useDraft(props);
   const { facets } = props.overview;
   return (
     <Dialog title="More Filters" close={props.close}>
       <form
         onSubmit={(event) => {
           event.preventDefault();
-          apply();
+          show();
         }}
       >
         <div className="grid">
@@ -139,15 +183,16 @@ export function MoreFilters(props: Props) {
             </div>
           </>
         )}
+        {saveAsView}
         <footer>
-          <button type="button" className="button quiet" onClick={() => apply({})}>
+          <button type="button" className="button quiet" onClick={clear}>
             Clear All
           </button>
           <span className="grow" />
           <button type="button" className="button quiet" onClick={props.close}>
             Cancel
           </button>
-          <button type="submit" className="button accent">
+          <button type="submit" className="button accent" disabled={busy}>
             {showText(count)}
           </button>
         </footer>
@@ -158,7 +203,7 @@ export function MoreFilters(props: Props) {
 
 /** The phone version, a sheet with the filters used most. */
 export function FilterSheet(props: Props) {
-  const { draft, count, set, apply } = useDraft(props);
+  const { draft, count, set, clear, show, busy, saveAsView } = useDraft(props);
   const { facets } = props.overview;
   const chips = (key: FacetKey) => (
     <div className="wrap">
@@ -229,11 +274,12 @@ export function FilterSheet(props: Props) {
           );
         })}
       </div>
+      {saveAsView}
       <footer className="sticky">
-        <button type="button" className="button quiet" onClick={() => apply({})}>
+        <button type="button" className="button quiet" onClick={clear}>
           Clear All
         </button>
-        <button type="button" className="button accent grow" onClick={() => apply()}>
+        <button type="button" className="button accent grow" disabled={busy} onClick={show}>
           {showText(count)}
         </button>
       </footer>

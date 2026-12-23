@@ -5,7 +5,7 @@
 use std::collections::BTreeSet;
 
 use rolodex_contracts::{MAX_WRITES, RecordState, RecordWrite};
-use rolodex_domain::{Contact, Entry, Times};
+use rolodex_domain::{Entry, Item};
 use serde::Serialize;
 use serde_json::{Map, Value};
 use uuid::Uuid;
@@ -37,7 +37,8 @@ pub(crate) struct Waiting {
 struct Theirs {
     revision: i64,
     edit: i64,
-    contact: Option<(Times, Contact)>,
+    /// None if it was deleted there.
+    entry: Option<Entry>,
 }
 
 /// A contact that this and another device changed. Both sides only have the fields that differ,
@@ -58,6 +59,13 @@ pub struct Unsent {
     pub conflicts: Vec<Conflict>,
 }
 
+fn item_fields(item: &Item) -> Outcome<Map<String, Value>> {
+    match item {
+        Item::Contact(contact) => to_fields(contact),
+        Item::View(view) => to_fields(view),
+    }
+}
+
 /// How a record from the server meets a change that waits.
 pub(crate) enum Meeting {
     /// Nothing waits, or the server has the same by now. The record counts.
@@ -67,8 +75,8 @@ pub(crate) enum Meeting {
 }
 
 impl Theirs {
-    fn contact(&self) -> Option<&Contact> {
-        self.contact.as_ref().map(|(_, contact)| contact)
+    fn item(&self) -> Option<&Item> {
+        self.entry.as_ref().map(|entry| &entry.item)
     }
 }
 
@@ -101,11 +109,11 @@ impl Waiting {
 
 impl State {
     fn entry(&self, id: Uuid) -> Option<&Entry> {
-        self.book.get(id).ok()
+        self.book.item(id)
     }
 
-    fn mine(&self, id: Uuid) -> Option<&Contact> {
-        self.entry(id).map(|entry| &entry.contact)
+    fn mine(&self, id: Uuid) -> Option<&Item> {
+        self.entry(id).map(|entry| &entry.item)
     }
 
     /// Looks at a record before the book takes it over. Collects in `changed` whatever the device
@@ -116,9 +124,9 @@ impl State {
         version: Option<&Version>,
         changed: &mut BTreeSet<Uuid>,
     ) -> Meeting {
-        let contact = version.map(|version| &version.contact);
+        let item = version.map(|version| &version.item);
         let edit = version.map(|version| version.edit).unwrap_or_default();
-        let is_same = self.mine(record.id) == contact;
+        let is_same = self.mine(record.id) == item;
         let Some(waiting) = self.waiting.get_mut(&record.id) else {
             return Meeting::Take;
         };
@@ -129,7 +137,7 @@ impl State {
             return Meeting::Keep;
         }
         // Something that does not open here is no reason to lose the change.
-        if record.body.is_some() && contact.is_none() {
+        if record.body.is_some() && item.is_none() {
             return Meeting::Keep;
         }
         changed.insert(record.id);
@@ -139,7 +147,7 @@ impl State {
             return Meeting::Take;
         }
         // Another device encrypted it again and changed nothing, or this is an older copy.
-        if contact.is_some() && edit <= waiting.known {
+        if item.is_some() && edit <= waiting.known {
             waiting.theirs = None;
             self.rebase(record.id, record.revision);
             return Meeting::Keep;
@@ -147,7 +155,7 @@ impl State {
         waiting.theirs = Some(Theirs {
             revision: record.revision,
             edit,
-            contact: version.map(|version| (version.times, version.contact.clone())),
+            entry: version.map(|version| version.clone().into_entry(record.revision)),
         });
         self.changes += 1;
         Meeting::Keep
@@ -157,11 +165,7 @@ impl State {
     /// a backup was restored. It goes back to the server like a change.
     pub fn rescue(&mut self, record: &RecordState, version: &Version) -> bool {
         let edit = self.edit(record.id);
-        if version.edit > edit
-            || self
-                .mine(record.id)
-                .is_none_or(|one| *one == version.contact)
-        {
+        if version.edit > edit || self.mine(record.id).is_none_or(|one| *one == version.item) {
             return false;
         }
         let mut waiting = Waiting::copy(record.revision, edit);
@@ -170,7 +174,7 @@ impl State {
             waiting.theirs = Some(Theirs {
                 revision: record.revision,
                 edit,
-                contact: Some((version.times, version.contact.clone())),
+                entry: Some(version.clone().into_entry(record.revision)),
             });
         }
         self.waiting.insert(record.id, waiting);
@@ -195,7 +199,7 @@ impl State {
             waiting.revision = 0;
             waiting.theirs = None;
         }
-        let ids: Vec<Uuid> = self.book.entries().map(|(id, _)| id).collect();
+        let ids: Vec<Uuid> = self.book.items().map(|(id, _)| id).collect();
         for id in ids {
             let edit = self.edit(id);
             self.waiting
@@ -211,20 +215,20 @@ impl State {
     }
 
     /// The next changes to send, with the contacts as they are now.
-    fn next_batch(&self) -> Outcome<Vec<(RecordWrite, Option<Contact>)>> {
+    fn next_batch(&self) -> Outcome<Vec<(RecordWrite, Option<Item>)>> {
         let keys = self.key()?;
         let mut length = 0;
         let mut batch = Vec::new();
         let ready = self.waiting.iter().filter(|(_, one)| one.theirs.is_none());
         for (id, waiting) in ready.take(MAX_WRITES) {
-            let contact = self.mine(*id).cloned();
+            let item = self.mine(*id).cloned();
             let edit = waiting.known + 1;
             let write = to_write(&keys, *id, waiting.revision, edit, self.entry(*id))?;
             length += write.body.as_ref().map_or(0, |body| body.sealed.len());
             if length > BATCH && !batch.is_empty() {
                 break;
             }
-            batch.push((write, contact));
+            batch.push((write, item));
         }
         Ok(batch)
     }
@@ -232,9 +236,9 @@ impl State {
     /// The fields in which both sides differ.
     fn describe(&self, id: Uuid, theirs: &Theirs) -> Outcome<Conflict> {
         let mine = self.mine(id);
-        let name = mine.or(theirs.contact()).map(|one| one.name.clone());
-        let mut mine = mine.map(to_fields).transpose()?;
-        let mut other = theirs.contact().map(to_fields).transpose()?;
+        let name = mine.or(theirs.item()).map(|item| item.name().to_owned());
+        let mut mine = mine.map(item_fields).transpose()?;
+        let mut other = theirs.item().map(item_fields).transpose()?;
         if let (Some(mine), Some(other)) = (&mut mine, &mut other) {
             let before = mine.clone();
             mine.retain(|field, value| other.get(field) != Some(value));
@@ -321,7 +325,7 @@ impl<D: Device> Client<D> {
             let before: BTreeSet<Uuid> = changes
                 .iter()
                 .filter_map(|change| state.mine(change.id))
-                .flat_map(Contact::file_ids)
+                .flat_map(Item::file_ids)
                 .collect();
             for Change {
                 id,
@@ -365,7 +369,7 @@ impl<D: Device> Client<D> {
             for (write, _) in &batch {
                 self.send_files(&write.files).await?;
             }
-            let (writes, contacts): (Vec<_>, Vec<_>) = batch.into_iter().unzip();
+            let (writes, items): (Vec<_>, Vec<_>) = batch.into_iter().unzip();
             let accepted = match self.send_writes(writes.clone()).await {
                 Err(error) if error.has_code("RECORD_CHANGED") && misses < ATTEMPTS => {
                     misses += 1;
@@ -388,7 +392,7 @@ impl<D: Device> Client<D> {
             let ids: BTreeSet<Uuid> = writes.iter().map(|write| write.id).collect();
             {
                 let mut state = self.state.borrow_mut();
-                for (accepted, sent) in accepted.iter().zip(contacts) {
+                for (accepted, sent) in accepted.iter().zip(items) {
                     if state.mine(accepted.id) == sent.as_ref() {
                         state.waiting.remove(&accepted.id);
                     } else {
@@ -426,7 +430,10 @@ impl<D: Device> Client<D> {
             else {
                 continue;
             };
-            let files = [&mut entry.contact.photos, &mut entry.contact.attachments];
+            let Item::Contact(contact) = &mut entry.item else {
+                continue;
+            };
+            let files = [&mut contact.photos, &mut contact.attachments];
             for files in files {
                 files.retain(|file| !gone.contains(&file.id));
                 for file in files {
@@ -455,22 +462,22 @@ impl<D: Device> Client<D> {
             let Some(theirs) = state.waiting.get_mut(&id).and_then(|one| one.theirs.take()) else {
                 return Ok(());
             };
-            let files = state.mine(id).map(Contact::file_ids).unwrap_or_default();
+            let files = state.mine(id).map(Item::file_ids).unwrap_or_default();
             let mine = state.entry(id).cloned();
             let revision = theirs.revision;
             state.changes += 1;
-            match (theirs.contact, mine) {
-                (contact, Some(mut mine)) if keep_mine && contact.is_none() => {
+            match (theirs.entry, mine) {
+                (None, Some(mut mine)) if keep_mine => {
                     // What is deleted stays deleted, so this becomes a new contact. The server
                     // also deleted the files.
                     state.waiting.remove(&id);
                     state.book.remove(id);
                     let uploads = &state.uploads;
-                    let contact = &mut mine.contact;
-                    contact.photos.retain(|file| uploads.contains(&file.id));
-                    contact
-                        .attachments
-                        .retain(|file| uploads.contains(&file.id));
+                    if let Item::Contact(contact) = &mut mine.item {
+                        for files in [&mut contact.photos, &mut contact.attachments] {
+                            files.retain(|file| uploads.contains(&file.id));
+                        }
+                    }
                     let id = random_id();
                     mine.revision = 0;
                     state.book.insert(id, mine);
@@ -483,16 +490,11 @@ impl<D: Device> Client<D> {
                     }
                     state.rebase(id, revision);
                 }
-                (contact, _) => {
+                (entry, _) => {
                     state.waiting.remove(&id);
-                    match contact {
-                        Some((times, contact)) => {
+                    match entry {
+                        Some(entry) => {
                             state.edits.insert(id, theirs.edit);
-                            let entry = Entry {
-                                revision,
-                                times,
-                                contact,
-                            };
                             state.book.insert(id, entry);
                         }
                         None => state.book.remove(id),

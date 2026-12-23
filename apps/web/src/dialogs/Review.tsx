@@ -2,7 +2,7 @@ import { duplicates, keys, proposals } from "@web/api";
 import { Failure, IconButton, Tabs } from "@web/components/Controls";
 import { DropFile } from "@web/components/DropFile";
 import { Avatar } from "@web/components/Person";
-import { entry, fieldLabel, fieldText, job } from "@web/format";
+import { entry, fieldLabel, fieldText, filterHeading, job } from "@web/format";
 import { readText } from "@web/media";
 import type {
   Changes,
@@ -11,6 +11,7 @@ import type {
   ContactData,
   Duplicate,
   ProposalPreview,
+  ViewChanges,
 } from "@web/types";
 import { message, useRead } from "@web/vault";
 import { ArrowLeftRight, Briefcase, type LucideIcon, Mail, Phone } from "lucide-react";
@@ -133,6 +134,11 @@ function Pair({
 }
 
 /** What this device changed without a connection, next to what another device made of it. */
+function sideText(side: Changes | ViewChanges, key: string) {
+  if ("filters" in side && key === "filters") return filterHeading(side.filters ?? {});
+  return fieldText((side as Changes)[key as keyof ContactData]);
+}
+
 function Conflicts({ conflicts, refresh }: { conflicts: Conflict[]; refresh: () => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -148,16 +154,12 @@ function Conflicts({ conflicts, refresh }: { conflicts: Conflict[]; refresh: () 
       refresh();
     }
   }
-  if (!conflicts.length) return <p>No Contact Was Changed on Two Devices at Once</p>;
+  if (!conflicts.length) return <p>Nothing Was Changed on Two Devices at Once</p>;
   return (
     <fieldset disabled={busy}>
-      <p>
-        These Contacts Changed Here Without a Connection and on Another Device. Choose What Stays.
-      </p>
+      <p>These Changed Here Without a Connection and on Another Device. Choose What Stays.</p>
       {conflicts.map(({ id, name, mine, theirs }) => {
-        const fields = [
-          ...new Set([...Object.keys(mine ?? {}), ...Object.keys(theirs ?? {})]),
-        ] as (keyof ContactData)[];
+        const fields = [...new Set([...Object.keys(mine ?? {}), ...Object.keys(theirs ?? {})])];
         return (
           <section key={id} aria-label={name}>
             <span className="row">
@@ -177,8 +179,8 @@ function Conflicts({ conflicts, refresh }: { conflicts: Conflict[]; refresh: () 
                   {fields.map((key) => (
                     <tr key={key}>
                       <td>{fieldLabel(key)}</td>
-                      <td>{fieldText(mine[key])}</td>
-                      <td>{fieldText(theirs[key])}</td>
+                      <td>{sideText(mine, key)}</td>
+                      <td>{sideText(theirs, key)}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -186,8 +188,8 @@ function Conflicts({ conflicts, refresh }: { conflicts: Conflict[]; refresh: () 
             ) : (
               <p>
                 {mine
-                  ? "Another Device Deleted This Contact. Its Photos and Files on the Server Are Gone."
-                  : "You Deleted This Contact Here, and Another Device Changed It."}
+                  ? "Another Device Deleted This. Photos and Files on the Server Are Gone."
+                  : "You Deleted This Here, and Another Device Changed It."}
               </p>
             )}
             <footer>

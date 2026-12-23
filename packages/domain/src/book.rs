@@ -11,6 +11,7 @@ use crate::dates::MAX_WINDOW;
 use crate::error::{ContactError, Outcome, invalid, require};
 use crate::filters::{Filters, Matcher};
 use crate::text::fold;
+use crate::view::View;
 
 /// When a contact was added and last edited, by the clocks of the devices. This is only for people
 /// to look at, and never decides which version counts.
@@ -20,12 +21,59 @@ pub struct Times {
     pub edited: Timestamp,
 }
 
-/// A contact with the revision that the server has of it.
+/// Something that an account keeps, as a client encrypts it.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+#[expect(clippy::large_enum_variant, reason = "nearly all of them are contacts")]
+pub enum Item {
+    Contact(Contact),
+    View(View),
+}
+
+impl Item {
+    pub fn name(&self) -> &str {
+        match self {
+            Self::Contact(contact) => &contact.name,
+            Self::View(view) => &view.name,
+        }
+    }
+
+    /// Every file that has to stay on the server for it.
+    pub fn file_ids(&self) -> Vec<Uuid> {
+        match self {
+            Self::Contact(contact) => contact.file_ids(),
+            Self::View(_) => Vec::new(),
+        }
+    }
+}
+
+/// An item with the revision that the server has of it.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Entry {
     pub revision: i64,
     pub times: Times,
-    pub contact: Contact,
+    pub item: Item,
+}
+
+impl Entry {
+    pub fn contact(&self) -> Option<ContactEntry<'_>> {
+        match &self.item {
+            Item::Contact(contact) => Some(ContactEntry {
+                revision: self.revision,
+                times: self.times,
+                contact,
+            }),
+            Item::View(_) => None,
+        }
+    }
+}
+
+/// An [`Entry`] that is a contact.
+#[derive(Clone, Copy, Debug)]
+pub struct ContactEntry<'a> {
+    pub revision: i64,
+    pub times: Times,
+    pub contact: &'a Contact,
 }
 
 /// Fields to replace. `null` removes one.
@@ -35,13 +83,13 @@ pub type Changes = Map<String, Value>;
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Write {
     pub id: Uuid,
-    /// The revision that this replaces. Zero for a new contact.
+    /// The revision that this replaces. Zero for something new.
     pub revision: i64,
-    /// `None` deletes the contact.
-    pub contact: Option<Contact>,
+    /// `None` deletes it.
+    pub item: Option<Item>,
 }
 
-/// Every contact of an account, opened.
+/// Every contact and view of an account, opened.
 #[derive(Clone, Debug, Default)]
 pub struct Book {
     entries: BTreeMap<Uuid, Entry>,
@@ -56,33 +104,37 @@ impl Book {
         self.entries.remove(&id);
     }
 
-    pub fn len(&self) -> usize {
-        self.entries.len()
+    pub fn item(&self, id: Uuid) -> Option<&Entry> {
+        self.entries.get(&id)
     }
 
-    pub fn is_empty(&self) -> bool {
-        self.entries.is_empty()
-    }
-
-    pub fn get(&self, id: Uuid) -> Outcome<&Entry> {
-        self.entries.get(&id).ok_or(ContactError::Missing)
-    }
-
-    pub fn contains(&self, id: Uuid) -> bool {
-        self.entries.contains_key(&id)
-    }
-
-    pub fn entries(&self) -> impl Iterator<Item = (Uuid, &Entry)> + Clone {
+    /// Contacts and views.
+    pub fn items(&self) -> impl Iterator<Item = (Uuid, &Entry)> {
         self.entries.iter().map(|(id, entry)| (*id, entry))
     }
 
+    pub fn get(&self, id: Uuid) -> Outcome<ContactEntry<'_>> {
+        let entry = self.item(id).and_then(Entry::contact);
+        entry.ok_or(ContactError::Missing)
+    }
+
+    /// Whether there is such a contact.
+    pub fn contains(&self, id: Uuid) -> bool {
+        self.get(id).is_ok()
+    }
+
+    pub fn contacts(&self) -> impl Iterator<Item = (Uuid, ContactEntry<'_>)> + Clone {
+        let entries = self.entries.iter();
+        entries.filter_map(|(id, entry)| Some((*id, entry.contact()?)))
+    }
+
     /// Contacts that are not archived.
-    pub fn active(&self) -> impl Iterator<Item = (Uuid, &Entry)> + Clone {
-        self.entries().filter(|(_, entry)| !entry.contact.archived)
+    pub fn active(&self) -> impl Iterator<Item = (Uuid, ContactEntry<'_>)> + Clone {
+        self.contacts().filter(|(_, entry)| !entry.contact.archived)
     }
 
     /// The contact, if it still is what the person looked at.
-    pub fn current(&self, id: Uuid, revision: i64) -> Outcome<&Entry> {
+    pub fn current(&self, id: Uuid, revision: i64) -> Outcome<ContactEntry<'_>> {
         let entry = self.get(id)?;
         if entry.revision == revision {
             Ok(entry)
@@ -91,7 +143,7 @@ impl Book {
         }
     }
 
-    /// The times of a contact that is stored now.
+    /// The times of something that is stored now.
     pub fn times(&self, id: Uuid, now: Timestamp) -> Times {
         let before = self.entries.get(&id);
         Times {
@@ -107,10 +159,10 @@ impl Book {
         now: Timestamp,
         today: Date,
         days: u32,
-    ) -> Outcome<Vec<(Uuid, &Entry)>> {
+    ) -> Outcome<Vec<(Uuid, ContactEntry<'_>)>> {
         let matcher = Matcher::new(filters, now, today, days.min(MAX_WINDOW))?;
         let mut found: Vec<_> = self
-            .entries()
+            .contacts()
             .filter(|(_, entry)| matcher.matches(entry))
             .collect();
         found.sort_by_cached_key(|(id, entry)| (fold(&entry.contact.name), *id));
@@ -123,13 +175,13 @@ impl Book {
         Ok(Write {
             id,
             revision: 0,
-            contact: Some(contact),
+            item: Some(Item::Contact(contact)),
         })
     }
 
     pub fn update(&self, id: Uuid, revision: i64, changes: Changes, today: Date) -> Outcome<Write> {
         require(!changes.is_empty(), "Nothing Was Changed")?;
-        let before = &self.current(id, revision)?.contact;
+        let before = self.current(id, revision)?.contact;
         let archives = changes.contains_key("archived") && !changes.contains_key("archived_on");
         let mut contact = apply(before, changes)?;
         if archives {
@@ -148,7 +200,7 @@ impl Book {
         Ok(Write {
             id,
             revision,
-            contact: Some(contact),
+            item: Some(Item::Contact(contact)),
         })
     }
 
@@ -161,7 +213,7 @@ impl Book {
         Ok(Write {
             id,
             revision,
-            contact: None,
+            item: None,
         })
     }
 

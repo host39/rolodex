@@ -5,9 +5,9 @@ use std::collections::{BTreeMap, HashMap};
 use jiff::Timestamp;
 use jiff::civil::Date;
 use rolodex_domain::{
-    Changes, Connection, Contact, Duplicate, Entry, Facets, Filters, Occurrence, PAIRS, Question,
-    Shared, answer, caller_name, connect, duplicates, facets, merge, plan_merge, read_proposal,
-    upcoming_dates,
+    Changes, Connection, Contact, ContactEntry, Duplicate, Facets, Filters, Occurrence, PAIRS,
+    Question, Shared, View, answer, caller_name, connect, duplicates, facets, merge, plan_merge,
+    read_proposal, upcoming_dates,
 };
 use serde::Serialize;
 use serde_json::{Map, Value};
@@ -38,7 +38,7 @@ pub struct ContactView {
 }
 
 impl ContactView {
-    fn new(id: Uuid, entry: &Entry) -> Self {
+    fn new(id: Uuid, entry: ContactEntry<'_>) -> Self {
         Self {
             id,
             revision: entry.revision,
@@ -56,7 +56,7 @@ impl ContactView {
     }
 
     /// Without what only the page of the contact shows.
-    fn summarize(id: Uuid, entry: &Entry) -> Self {
+    fn summarize(id: Uuid, entry: ContactEntry<'_>) -> Self {
         let mut view = Self::new(id, entry);
         view.data.notes = None;
         view.data.photos.clear();
@@ -73,7 +73,16 @@ pub struct Overview {
     pub links: HashMap<Uuid, Vec<Connection>>,
     pub facets: Facets,
     pub duplicates: Vec<Duplicate>,
+    pub views: Vec<SavedView>,
     pub relationship_pairs: [(&'static str, &'static str); PAIRS.len()],
+}
+
+/// Filters under a name.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+pub struct SavedView {
+    pub id: Uuid,
+    pub name: String,
+    pub filters: Filters,
 }
 
 /// What a merge would do, for the person to confirm.
@@ -96,8 +105,8 @@ pub struct ProposalReview {
     pub changes: Changes,
 }
 
-pub(crate) fn to_fields(contact: &Contact) -> Outcome<Map<String, Value>> {
-    match serde_json::to_value(contact) {
+pub(crate) fn to_fields(value: &impl Serialize) -> Outcome<Map<String, Value>> {
+    match serde_json::to_value(value) {
         Ok(Value::Object(fields)) => Ok(fields),
         _ => Err(ClientError::NotUnderstood),
     }
@@ -124,8 +133,17 @@ impl<D: Device> Client<D> {
                 .map(|(id, entry)| ContactView::summarize(id, entry))
                 .collect(),
             links: connect(book.active()),
-            facets: facets(book.active().map(|(_, entry)| &entry.contact)),
+            facets: facets(book.active().map(|(_, entry)| entry.contact)),
             duplicates: duplicates(book),
+            views: book
+                .views()
+                .into_iter()
+                .map(|(id, view)| SavedView {
+                    id,
+                    name: view.name.clone(),
+                    filters: view.filters.clone(),
+                })
+                .collect(),
             relationship_pairs: PAIRS,
         })
     }
@@ -137,7 +155,7 @@ impl<D: Device> Client<D> {
         let names = state
             .book
             .active()
-            .filter_map(|(id, entry)| Some((id, caller_name(&entry.contact)?)));
+            .filter_map(|(id, entry)| Some((id, caller_name(entry.contact)?)));
         serde_json::to_value(names.collect::<BTreeMap<_, _>>())
             .map_err(|_| ClientError::NotUnderstood)
     }
@@ -153,7 +171,7 @@ impl<D: Device> Client<D> {
             .map(|(id, entry)| {
                 let mut view = ContactView::summarize(id, entry);
                 if filters.upcoming == Some(true) {
-                    view.upcoming = Some(upcoming_dates(&entry.contact, today, days)?);
+                    view.upcoming = Some(upcoming_dates(entry.contact, today, days)?);
                 }
                 Ok(view)
             })
@@ -193,12 +211,27 @@ impl<D: Device> Client<D> {
         self.store(vec![write]).await
     }
 
+    /// Saves filters under a name, in place of a view with the same name or filters.
+    pub async fn save_view(&self, view: View) -> Outcome<()> {
+        let write = {
+            let state = self.state.borrow();
+            state.key()?;
+            state.book.save_view(random_id(), view)?
+        };
+        self.store(vec![write]).await
+    }
+
+    pub async fn delete_view(&self, id: Uuid) -> Outcome<()> {
+        let write = self.state.borrow().book.delete_view(id)?;
+        self.store(vec![write]).await
+    }
+
     pub fn review_merge(&self, primary: Uuid, secondary: Uuid) -> Outcome<MergeReview> {
         let state = self.state.borrow();
         state.key()?;
         let plan = plan_merge(&state.book, primary, secondary)?;
         let first = state.book.get(primary)?;
-        let before = to_fields(&first.contact)?;
+        let before = to_fields(first.contact)?;
         let mut changes = to_fields(&plan.merged)?;
         changes.retain(|field, value| before.get(field) != Some(value));
         Ok(MergeReview {
@@ -242,7 +275,7 @@ impl<D: Device> Client<D> {
         state
             .book
             .update(proposal.id, proposal.revision, changes.clone(), today)?;
-        let contact = &state.book.get(proposal.id)?.contact;
+        let contact = state.book.get(proposal.id)?.contact;
         let mut current = to_fields(contact)?;
         current.retain(|field, _| changes.contains_key(field));
         Ok(ProposalReview {

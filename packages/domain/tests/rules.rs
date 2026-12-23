@@ -5,9 +5,9 @@ use std::collections::HashMap;
 use jiff::civil::{Date, date};
 use jiff::{SignedDuration, Timestamp, ToSpan};
 use rolodex_domain::{
-    Book, Changes, Contact, ContactError, Entry, Filters, Link, MergePlan, Question, Selection,
-    Shared, StoredFile, Write, answer, caller_name, connect, duplicates, export_contact, facets,
-    merge, parse_import, plan_merge, read_proposal, select, upcoming_dates,
+    Book, Changes, Contact, ContactError, Entry, Filters, Item, Link, MergePlan, Question,
+    Selection, Shared, StoredFile, View, Write, answer, caller_name, connect, duplicates,
+    export_contact, facets, merge, parse_import, plan_merge, read_proposal, select, upcoming_dates,
 };
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -48,17 +48,24 @@ fn alice() -> Value {
 
 fn store(book: &mut Book, writes: impl IntoIterator<Item = Write>) {
     for write in writes {
-        match write.contact {
-            Some(contact) => book.insert(
+        match write.item {
+            Some(item) => book.insert(
                 write.id,
                 Entry {
                     revision: write.revision + 1,
                     times: book.times(write.id, NOW),
-                    contact,
+                    item,
                 },
             ),
             None => book.remove(write.id),
         }
+    }
+}
+
+fn to_contact(write: &Write) -> &Contact {
+    match &write.item {
+        Some(Item::Contact(contact)) => contact,
+        other => panic!("not a contact: {other:?}"),
     }
 }
 
@@ -171,7 +178,7 @@ fn filters_narrow_together() {
 #[test]
 fn last_edited_looks_back_from_now() {
     let mut book = book([json!({ "name": "Ada" })]);
-    let mut entry = book.get(id(1)).expect("there").clone();
+    let mut entry = book.item(id(1)).expect("there").clone();
     let mut find_after = |days: i64| {
         entry.times.edited = NOW - SignedDuration::from_hours(24 * days);
         book.insert(id(1), entry.clone());
@@ -184,6 +191,54 @@ fn last_edited_looks_back_from_now() {
     assert_eq!(find_after(8), [0, 1, 1, 0]);
     assert_eq!(find_after(300), [0, 0, 1, 0]);
     assert_eq!(find_after(366), [0, 0, 0, 1]);
+}
+
+#[test]
+fn views_have_one_name_and_one_set_of_filters() {
+    let view = |name: &str, filters: Value| View {
+        name: name.to_owned(),
+        filters: serde_json::from_value(filters).expect("filters"),
+    };
+    let work = json!({ "tag": ["Work"] });
+    let mut book = book([json!({ "name": "Ada" })]);
+    let write = book.save_view(id(50), view("Work", work.clone()));
+    store(&mut book, [write.expect("a view")]);
+    let write = book.save_view(id(51), view("At Home", json!({ "tag": ["Home"] })));
+    store(&mut book, [write.expect("a view")]);
+    let names = |book: &Book| {
+        let views = book.views().into_iter();
+        views
+            .map(|(id, view)| (id, view.name.clone()))
+            .collect::<Vec<_>>()
+    };
+    let both = [(id(51), "At Home".to_owned()), (id(50), "Work".to_owned())];
+    assert_eq!(names(&book), both);
+
+    // Views are no contacts.
+    assert_eq!(find(&book, json!({})), ["Ada"]);
+    assert_eq!(book.get(id(50)).err(), Some(ContactError::Missing));
+    assert_eq!(book.delete_view(id(1)).err(), Some(ContactError::Missing));
+
+    let renamed = book.save_view(id(52), view("Office", work.clone()));
+    assert_eq!(renamed.expect("the same view").id, id(50));
+    let replaced = book.save_view(id(52), view(" work ", json!({ "starred": true })));
+    let replaced = replaced.expect("the same view");
+    assert_eq!((replaced.id, replaced.revision), (id(50), 1));
+
+    for (name, filters) in [
+        ("", work.clone()),
+        ("Everyone", json!({})),
+        ("Gone", json!({ "archived": true })),
+        ("Broken", json!({ "birthdayMonth": 13 })),
+    ] {
+        assert!(
+            book.save_view(id(52), view(name, filters)).is_err(),
+            "{name}"
+        );
+    }
+    let gone = book.delete_view(id(50)).expect("deleted");
+    store(&mut book, [gone]);
+    assert_eq!(names(&book), both[..1]);
 }
 
 #[test]
@@ -230,7 +285,7 @@ fn facets_count_each_contact_once() {
         json!({ "name": "A", "tags": ["Work", "work "], "custom": { "city": "Oslo" } }),
         json!({ "name": "B", "tags": ["WORK", "Art"] }),
     ]);
-    let found = facets(book.entries().map(|(_, entry)| &entry.contact));
+    let found = facets(book.contacts().map(|(_, entry)| entry.contact));
     let tags: Vec<_> = found
         .tag
         .iter()
@@ -297,29 +352,23 @@ fn updates_check_the_revision_and_keep_the_rest() {
     assert!(change(json!({ "relationships": [{ "type": "x", "id": id(1) }] })).is_err());
     let saved =
         change(json!({ "notes": null, "relationships": [{ "type": "Friend", "id": id(2) }] }))
-            .expect("saved")
-            .contact
-            .expect("a contact");
+            .expect("saved");
+    let saved = to_contact(&saved);
     assert_eq!(
-        (saved.notes, saved.met.as_deref()),
-        (None, Some("Station Café"))
+        (&saved.notes, saved.met.as_deref()),
+        (&None, Some("Station Café"))
     );
 
     assert!(book.delete(id(1), 1).is_err());
     let archived = change(json!({ "archived": true })).expect("archived");
-    let date = |write: &Write| {
-        write
-            .contact
-            .as_ref()
-            .and_then(|contact| contact.archived_on)
-    };
+    let date = |write: &Write| to_contact(write).archived_on;
     assert_eq!(date(&archived), Some(TODAY));
     store(&mut book, [archived]);
     let restored = book
         .update(id(1), 2, fields(json!({ "archived": false })), TODAY)
         .expect("restored");
     assert_eq!(date(&restored), None);
-    assert_eq!(book.delete(id(1), 2).expect("deleted").contact, None);
+    assert_eq!(book.delete(id(1), 2).expect("deleted").item, None);
 }
 
 #[test]
@@ -334,7 +383,7 @@ fn a_link_can_outlive_its_contact() {
             .is_ok()
     );
     assert_eq!(
-        connect(book.entries())[&id(2)][0].name,
+        connect(book.contacts())[&id(2)][0].name,
         "Unavailable Contact"
     );
 }
@@ -347,7 +396,7 @@ fn relationships_show_on_both_sides() {
             { "type": "Parent", "id": id(1) }, { "type": "Landlord", "id": id(1) },
         ] }),
     ]);
-    let links = connect(book.entries());
+    let links = connect(book.contacts());
     let shown = |links: &[rolodex_domain::Connection]| -> Vec<(String, String)> {
         links
             .iter()
@@ -380,7 +429,7 @@ fn relationships_show_on_both_sides() {
         )
         .expect("saved");
     store(&mut book, [both]);
-    assert_eq!(connect(book.entries())[&id(1)].len(), 2);
+    assert_eq!(connect(book.contacts())[&id(1)].len(), 2);
 }
 
 fn pair_to_merge() -> Book {
@@ -434,7 +483,7 @@ fn merging_moves_everything_to_the_first() {
     store(&mut book, writes);
     let friends = &book.get(id(3)).expect("Cy").contact.relationships;
     assert_eq!(friends, &[Link::to("friend", id(1))]);
-    let second = &book.get(id(2)).expect("Al").contact;
+    let second = book.get(id(2)).expect("Al").contact;
     assert_eq!((second.archived, second.archived_on), (true, Some(TODAY)));
     // Both keep the photo until one of them is deleted.
     assert_eq!(
@@ -501,10 +550,7 @@ fn an_export_comes_back_as_new_contacts() {
     let [one, two] = &writes[..] else {
         panic!("two contacts")
     };
-    let (first, second) = (
-        one.contact.as_ref().expect("Alice"),
-        two.contact.as_ref().expect("Bo"),
-    );
+    let (first, second) = (to_contact(one), to_contact(two));
     assert!(first.starred && !first.phone_sync);
     assert_eq!(first.relationships, [Link::to("friend", two.id)]);
     assert_eq!(second.relationships, [Link::to("friend", one.id)]);
@@ -525,13 +571,13 @@ fn an_export_comes_back_as_new_contacts() {
     let writes = import(&alone)
         .expect("an import")
         .into_writes(&HashMap::new());
-    let friends = &writes[0].contact.as_ref().expect("Bo").relationships;
+    let friends = &to_contact(&writes[0]).relationships;
     assert_eq!(friends, &[Link::named("friend", "Alice")]);
     assert!(select(&book, &Selection::Archived).is_err());
     assert!(
         export_contact(
             id(1),
-            &book.get(id(1)).expect("Alice").contact,
+            book.get(id(1)).expect("Alice").contact,
             &HashMap::new()
         )
         .is_err()
@@ -546,12 +592,12 @@ fn reads_csv() {
     assert_eq!((read.preview().format, read.preview().count), ("CSV", 1));
     assert_eq!(read.preview().warnings.len(), 1);
     assert_eq!(
-        read.into_writes(&HashMap::new())[0].contact,
-        Some(contact(json!({
+        to_contact(&read.into_writes(&HashMap::new())[0]),
+        &contact(json!({
             "name": "Sam Brown", "numbers": ["+12025550111"], "dates": { "Birthday": "2000-01-15" },
             "custom": { "Email": "sam@example.org", "City": "Leeds" }, "met": "Library",
             "employer": "Books, Inc.", "work": "Manager",
-        })))
+        }))
     );
 }
 
@@ -565,11 +611,11 @@ fn reads_vcards() {
     let read = import(text).expect("an import");
     assert_eq!(read.preview().names, ["Park, Joan", "Leo"]);
     assert_eq!(
-        read.into_writes(&HashMap::new())[0].contact,
-        Some(contact(json!({
+        to_contact(&read.into_writes(&HashMap::new())[0]),
+        &contact(json!({
             "name": "Park, Joan", "numbers": ["+12025550111"], "dates": { "Birthday": "2000-01-15" },
             "custom": { "Email": "jo@example.org" }, "employer": "Library", "work": "Manager",
-        })))
+        }))
     );
 }
 

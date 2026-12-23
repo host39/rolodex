@@ -59,7 +59,8 @@ const FIELD_LABELS: Record<keyof ContactData, string> = {
   attachments: "Files",
 };
 
-const label = (key: string) => FIELD_LABELS[key as keyof ContactData] ?? key;
+const label = (key: string) =>
+  key === "filters" ? "Filters" : (FIELD_LABELS[key as keyof ContactData] ?? key);
 
 /** Names a field such as `work` or, inside a group, `custom.Email`. */
 export function fieldLabel(path: string) {

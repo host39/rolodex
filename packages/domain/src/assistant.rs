@@ -5,7 +5,7 @@ use serde::Deserialize;
 use serde_json::{Map, Value, json};
 use uuid::Uuid;
 
-use crate::book::{Book, Changes, Entry};
+use crate::book::{Book, Changes, ContactEntry};
 use crate::error::{ContactError, Outcome, require};
 use crate::proposal::{FIELDS, MAX_PROPOSAL, UNVERIFIED};
 use crate::text::fold;
@@ -59,7 +59,7 @@ impl Shared {
     }
 
     /// The contact, if it is shared. Others look like they do not exist.
-    fn find<'a>(&self, book: &'a Book, id: Uuid) -> Outcome<&'a Entry> {
+    fn find<'a>(&self, book: &'a Book, id: Uuid) -> Outcome<ContactEntry<'a>> {
         if !self.contacts.contains(&id) {
             return Err(ContactError::Missing);
         }
@@ -70,8 +70,8 @@ impl Shared {
         Ok(entry)
     }
 
-    fn project(&self, entry: &Entry) -> Map<String, Value> {
-        let Ok(Value::Object(mut fields)) = serde_json::to_value(&entry.contact) else {
+    fn project(&self, entry: ContactEntry<'_>) -> Map<String, Value> {
+        let Ok(Value::Object(mut fields)) = serde_json::to_value(entry.contact) else {
             return Map::new();
         };
         fields.retain(|field, _| self.fields.contains(field));
