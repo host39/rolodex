@@ -26,6 +26,7 @@
   },
   "include": [
     "src",
+    "pwa",
     "tests",
     "android",
     "linux",

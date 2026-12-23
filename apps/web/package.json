@@ -5,6 +5,7 @@
   "license": "PolyForm-Noncommercial-1.0.0",
   "type": "module",
   "imports": {
+    "#pwa": "./pwa/plugin.ts",
     "#root/*": "./*",
     "#wasm/*": "./wasm/*"
   },
@@ -16,7 +17,7 @@
     "check:fix": "biome check --write .",
     "type-check": "tsc --noEmit",
     "format": "biome format --write .",
-    "test": "playwright test",
+    "test": "playwright test && node --test pwa/worker.check.mjs",
     "test:android": "playwright test --config playwright.android.config.ts --project android",
     "test:linux": "playwright test --config playwright.linux.config.ts --project linux"
   },
