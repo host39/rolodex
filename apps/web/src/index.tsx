@@ -86,6 +86,7 @@ type Stage =
   | { name: "server"; failure?: string }
   | { name: "kept" }
   | { name: "sign-in"; welcome: Welcome; notice?: string }
+  | { name: "locked"; problem?: string }
   | { name: Access };
 
 /** The link of an invitation. The part after `#` never reaches a server. */
@@ -107,10 +108,11 @@ function App() {
   );
 
   const greet = useCallback(async (notice?: string) => {
-    await account.forgetSession();
+    // A password store that stays locked keeps the key, and the person has to know.
+    const problem = await account.forgetSession().then(() => undefined, message);
     if (!server.get()) return setStage({ name: "server" });
     try {
-      setStage({ name: "sign-in", welcome: await account.greet(), notice });
+      setStage({ name: "sign-in", welcome: await account.greet(), notice: problem ?? notice });
     } catch (reason) {
       const failure = message(reason);
       setStage(inApp ? { name: "server", failure } : { name: "failed", failure });
@@ -145,8 +147,10 @@ function App() {
   const lock = useCallback(async () => {
     await keys.lock();
     // Nothing asks for the person when a computer opens again, so there locking forgets the key.
-    if (!onAndroid) await secretStore.forget();
+    const forgotten = onAndroid ? undefined : secretStore.forget();
+    // The contacts go from the screen first, because the password store may ask something.
     setStage(locked());
+    await forgotten?.catch((reason) => setStage({ name: "locked", problem: message(reason) }));
   }, []);
   const signOut = useCallback(async () => {
     await account.signOut();
@@ -211,7 +215,12 @@ function App() {
     case "new":
       return <StartEncryption unlocked={unlocked} />;
     case "locked":
-      return <Unlock {...{ unlocked, signOut }} />;
+      return (
+        <Unlock
+          problem={"problem" in stage ? stage.problem : undefined}
+          {...{ unlocked, signOut }}
+        />
+      );
     case "unlocked":
       return <Unlocked {...{ preferences, set, lock, signOut }} />;
   }

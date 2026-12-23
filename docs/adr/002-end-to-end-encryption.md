@@ -34,4 +34,3 @@ Rolodex always encrypted contacts, but in one Python client with one key file an
 - The server cannot search, find duplicates or remind anybody. Devices do that, and a device downloads all contacts once.
 - Ids, sizes, times and the number of contacts stay visible to the server. [Sync](../sync.md#who-can-read-what) has the full list.
 - The web app has to be trusted like the server that delivers it.
-- Contacts of the earlier single-owner vault move with an export from the earlier version and an import.

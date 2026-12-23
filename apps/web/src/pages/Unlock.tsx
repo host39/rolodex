@@ -76,9 +76,12 @@ export function Reopen({
 
 /** Opens the contacts with a way that the account has. */
 export function Unlock({
+  problem = "",
   unlocked,
   signOut,
 }: {
+  /** What went wrong when Rolodex locked. */
+  problem?: string;
   unlocked: () => Promise<void>;
   signOut: () => Promise<void>;
 }) {
@@ -105,7 +108,8 @@ export function Unlock({
       text={way.text}
       action={kind === "security_key" ? "Use Security Key" : "Unlock"}
       waiting="Opening…"
-      {...{ busy, error }}
+      busy={busy}
+      error={error || problem}
       submit={() =>
         run(async () => {
           if (kind === "security_key") await keys.unlockWithSecurityKey();

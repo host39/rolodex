@@ -44,8 +44,6 @@ Open the address in a browser. The first person creates the first account with t
 
 Every account is end-to-end encrypted, so an administrator cannot read or recover the contacts of anybody. **Keep the recovery key** that Rolodex shows once. [Encryption and sync](sync.md) says what the server still sees.
 
-Contacts from the earlier version of Rolodex move with an export from that version and an import in Settings.
-
 ## Backups
 
 Back up the database and `.env` together, and keep them apart from the server. The backup holds photos and files too, all encrypted.
