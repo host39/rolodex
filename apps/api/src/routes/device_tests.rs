@@ -43,6 +43,8 @@ struct Machine {
     seen: Rc<RefCell<Vec<u8>>>,
     /// Requests until the connection breaks, and whether that one still reaches the server.
     breaks: Rc<Cell<Option<(usize, bool)>>>,
+    /// The server says that it changed the vault, and does not.
+    pretends: Rc<Cell<bool>>,
 }
 
 impl Machine {
@@ -56,6 +58,7 @@ impl Machine {
             files: Rc::default(),
             seen: Rc::default(),
             breaks: Rc::default(),
+            pretends: Rc::default(),
         }
     }
 
@@ -95,6 +98,15 @@ fn contains(bytes: &[u8], text: &str) -> bool {
 impl Device for Machine {
     async fn send(&self, request: Request) -> Result<Answer, DeviceError> {
         let is_lost = self.pass()?;
+        let changes_vault = request.path.ends_with("/vault/rotate")
+            || (request.method.as_str() == "PATCH" && request.path.ends_with("/vault"));
+        if self.pretends.get() && changes_vault {
+            return Ok(Answer {
+                status: 200,
+                kid: None,
+                body: Vec::new(),
+            });
+        }
         self.seen.borrow_mut().extend(&request.body);
         self.seen.borrow_mut().extend(request.path.as_bytes());
         let mut built = HttpRequest::builder()
@@ -938,4 +950,26 @@ async fn an_older_key_is_noticed_after_signing_out(db: DbPool) {
     // The person knows that the account was made again.
     phone.forget_epoch("ada").await.expect("forgotten");
     assert_eq!(phone.check().await, Ok(Access::New));
+}
+
+#[sqlx::test(migrations = false)]
+#[ignore = "requires Postgres; see the local checks in CLAUDE.md"]
+async fn a_change_of_the_key_that_only_seems_stored_is_noticed(db: DbPool) {
+    migrate::prepare(&db, true).await.expect("migrated");
+    let app = app_on(db.clone()).await;
+    let (machine, phone, _) = start(&app).await;
+    let other = machine.client();
+    machine.pretends.set(true);
+    let refused = phone.replace_key(PASSWORD, &create_recovery_key()).await;
+    assert_eq!(refused.expect_err("refused").code(), "UNTRUSTED");
+
+    let (second, tablet) = join(&app).await;
+    second.pretends.set(true);
+    let refused = tablet.add_passphrase("correct horse battery staple").await;
+    assert_eq!(refused.expect_err("refused").code(), "UNTRUSTED");
+
+    // Also after another start.
+    other.sign_in("Ada", PASSWORD).await.expect("signed in");
+    let refused = other.unlock_with_session().await;
+    assert_eq!(refused.expect_err("refused").code(), "UNTRUSTED");
 }

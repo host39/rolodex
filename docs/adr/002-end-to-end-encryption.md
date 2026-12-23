@@ -23,6 +23,7 @@ Rolodex always encrypted contacts, but in one Python client with one key file an
 | Finding of the Review | Severity | Now |
 | --- | --- | --- |
 | After signing out, a server could bring back an earlier key, and new contacts were encrypted for whoever had it | High | The device remembers the newest key by the typed user name |
+| A server could say that it stored a new key or removed a way to unlock, and go on with the earlier ones | High | After its own change, the device only accepts the version that follows |
 | What a replaced key encrypted was still opened, and even encrypted again with the new key | Medium | Refused once everything has the new key |
 | A server could give an older copy of a contact a new revision | Medium | Edits are numbered inside the encryption, and the newer one goes back |
 | After a backup was restored, contacts that only devices still had were dropped | Low | They are sent again |
