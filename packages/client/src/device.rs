@@ -134,6 +134,5 @@ pub struct Meta {
     /// The locked keys, to unlock without a connection.
     pub header: Option<Header>,
     /// Files that only this device has so far.
-    #[serde(default)]
     pub uploads: BTreeSet<Uuid>,
 }

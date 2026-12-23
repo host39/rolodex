@@ -97,10 +97,10 @@ export const account = {
   },
   whoAmI: () =>
     read<{ username: string; isAdministrator: boolean }>((client) => client.session() ?? "{}"),
+  /** Ends the session on the server. `forgetSession` clears what this device kept. */
   async signOut() {
     photos.clear();
     await run((client) => client.signOut());
-    await account.forgetSession();
   },
   devices: () => read<SignedInDevice[]>((client) => client.devices()),
   endDevice: (id: string) => run((client) => client.endDevice(id)),

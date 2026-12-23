@@ -134,7 +134,7 @@ function Pair({
   );
 }
 
-/** What this device changed without a connection, next to what another device made of it. */
+/** Probable mistakes, each with a way to put it right. */
 function Fixes({
   fixes,
   people,
@@ -219,6 +219,7 @@ function sideText(side: Changes | ViewChanges, key: string) {
   return fieldText((side as Changes)[key as keyof ContactData]);
 }
 
+/** What this device changed without a connection, next to what another device made of it. */
 function Conflicts({ conflicts, refresh }: { conflicts: Conflict[]; refresh: () => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");

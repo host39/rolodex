@@ -67,12 +67,17 @@ pub async fn recall() -> Recalled {
 #[tauri::command]
 pub async fn forget() -> Result<(), &'static str> {
     match ask(Entry::delete_credential).await {
-        // Without a store, nothing was kept.
-        Ok(()) | Err(Error::NoEntry | Error::NoStorageAccess(_) | Error::PlatformFailure(_)) => {
-            Ok(())
+        Err(error) if may_remain(&error) => {
+            Err("The Password Store of This Computer Is Locked and Still Has Your Key")
         }
-        Err(_) => Err("The Password Store of This Computer Did Not Forget the Key"),
+        _ => Ok(()),
     }
+}
+
+/// Whether the secret can still be there after deleting it failed. A store that is locked has it,
+/// and a computer without a store never kept it.
+fn may_remain(error: &Error) -> bool {
+    !matches!(error, Error::NoEntry | Error::PlatformFailure(_))
 }
 
 #[tauri::command]
@@ -129,6 +134,13 @@ mod tests {
         ] {
             assert!(!can_visit(address), "{address}");
         }
+    }
+
+    #[test]
+    fn a_locked_store_still_has_the_secret() {
+        assert!(may_remain(&Error::NoStorageAccess("locked".into())));
+        assert!(!may_remain(&Error::PlatformFailure("no store".into())));
+        assert!(!may_remain(&Error::NoEntry));
     }
 
     /// Needs an open password store on the session bus (`apps/dap/README.md`).
