@@ -129,15 +129,18 @@ test("the app signs in, works offline, opens with the screen lock and forgets", 
       const database = await new Promise<IDBDatabase>((resolve) => {
         request.onsuccess = () => resolve(request.result);
       });
-      const counts = [...database.objectStoreNames].map((name) => {
-        const count = database.transaction(name).objectStore(name).count();
-        return new Promise<number>((resolve) => {
-          count.onsuccess = () => resolve(count.result);
+      const entries = [...database.objectStoreNames].map((name) => {
+        const store = database.transaction(name).objectStore(name);
+        const [keys, values] = [store.getAllKeys(), store.getAll()];
+        return new Promise<[string, unknown][]>((resolve) => {
+          values.onsuccess = () =>
+            resolve(keys.result.map((key, index) => [String(key), values.result[index]]));
         });
       });
-      return Promise.all(counts);
+      return (await Promise.all(entries)).flat();
     });
-    expect(left.every((count) => count === 0)).toBe(true);
+    // Only the version of the key stays, so that no server can bring back an earlier key.
+    expect(left).toEqual([[expect.stringMatching(/^epoch /), expect.any(Number)]]);
   } catch (reason) {
     shot("failure");
     throw reason;
