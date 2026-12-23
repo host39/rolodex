@@ -18,6 +18,7 @@ Rolodex: self-hosted contact management, end-to-end encrypted. A Rust (axum) API
 | Logs and errors | [Structured logging](.claude/rules/structured-logging.md) and [error messages](.claude/skills/dotted-error-messages/SKILL.md) |
 | Installed apps | [Android](apps/apk/README.md), [Linux](apps/dap/README.md) and [what they share](packages/native/README.md) |
 | Web | [Web app](apps/web/README.md) and [brand assets](.claude/skills/brand-kit/SKILL.md) |
+| Install and offline use | [Progressive web app](docs/pwa.md): list every path the server answers in `serverPaths` |
 | Maintenance | [Version files and migration hook](.claude/skills/version-bump/SKILL.md), [dependency updates](docs/dependency-updates.md) and [template conventions](https://github.com/atb00ker/template-rust-init/blob/main/docs/template/README.md) |
 
 The [package map](README.md#package-map) describes the checkout. Read applicable [path rules](.claude/rules/) for the files you touch. The API uses port 3000 and the web dev server 4000.

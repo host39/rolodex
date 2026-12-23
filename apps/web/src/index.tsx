@@ -1,3 +1,5 @@
+import { UpdateNotice } from "@web/components/UpdateNotice";
+import { startPwa } from "@web/pwa/release";
 import "@fontsource-variable/inter";
 import "@fontsource-variable/outfit";
 import "@web/styles/index.css";
@@ -230,6 +232,11 @@ const root = document.getElementById("root");
 if (root)
   createRoot(root).render(
     <StrictMode>
-      <App />
+      <>
+        <App />
+        <UpdateNotice />
+      </>
     </StrictMode>
   );
+
+startPwa();
