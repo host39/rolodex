@@ -20,14 +20,18 @@ export function ChoosePhoto({
   close: () => void;
 }) {
   const [error, setError] = useState("");
+  const [adding, setAdding] = useState(0);
   const [chosen, choose] = useState(photos);
   async function add(file: File) {
     setError("");
+    setAdding((count) => count + 1);
     try {
       const photo = await files.savePhoto(file);
       choose((current) => [photo, ...current]);
     } catch (reason) {
       setError(message(reason));
+    } finally {
+      setAdding((count) => count - 1);
     }
   }
   return (
@@ -71,6 +75,7 @@ export function ChoosePhoto({
         <button
           type="button"
           className="button accent"
+          disabled={adding > 0}
           onClick={() => {
             change(chosen);
             close();

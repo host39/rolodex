@@ -67,9 +67,13 @@ test("another browser shows contacts, photos and files that nobody else can read
   await page.getByLabel("First Name").fill("Marguerite");
   await page.getByLabel("Email").fill("marguerite@example.org");
   await press(page, "Choose Photo");
+  await page.route("**/api/v1/files/*", async (route) => {
+    await new Promise((done) => setTimeout(done, 500));
+    await route.continue();
+  });
   const photo = { name: "harbor.png", mimeType: "image/png", buffer: PIXEL };
   await dialog(page, "Choose Photo").locator("input[type=file]").setInputFiles(photo);
-  await expect(page.getByRole("button", { name: "Use harbor.png" }).locator("img")).toBeVisible();
+  // The upload is still on its way.
   await press(page, "Use Photo");
   await press(page, "More Fields");
   const letter = { name: "letter.txt", mimeType: "text/plain", buffer: Buffer.from("Dear friend") };
