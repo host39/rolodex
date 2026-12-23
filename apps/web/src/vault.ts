@@ -9,6 +9,7 @@ const EMPTY: Overview & { unsent: Unsent } = {
   links: {},
   facets: { met: [], tag: [], relationship: [], employer: [], city: [], hasCustom: [] },
   duplicates: [],
+  fixes: [],
   views: [],
   relationshipPairs: [],
 };

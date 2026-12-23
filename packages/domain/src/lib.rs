@@ -8,6 +8,7 @@ mod contact;
 mod dates;
 mod error;
 mod filters;
+mod fixes;
 mod interchange;
 mod proposal;
 mod relations;
@@ -23,6 +24,7 @@ pub use crate::contact::{Contact, Link, MAX_FILE, MAX_FILES, PHOTO_TYPES, Stored
 pub use crate::dates::{MAX_WINDOW, Occurrence, upcoming_dates};
 pub use crate::error::{ContactError, Outcome};
 pub use crate::filters::{Facet, Facets, Filters, LastEdited, facets};
+pub use crate::fixes::{Fix, fixes};
 pub use crate::proposal::{MAX_PROPOSAL, Proposal, read_proposal};
 pub use crate::relations::{Connection, PAIRS, connect};
 pub use crate::review::{Duplicate, MergePlan, duplicates, merge, plan_merge};

@@ -120,7 +120,11 @@ export function Workspace({
       people.has(pair.right) &&
       !preferences.distinct.includes(pairKey(pair))
   );
-  const reviewKey = [...pairs.map(pairKey), ...unsent.conflicts.map(({ id }) => id)].join();
+  const reviewKey = [
+    ...pairs.map(pairKey),
+    ...unsent.conflicts.map(({ id }) => id),
+    ...vault.fixes.map(({ id, found }) => id + found),
+  ].join();
   const shown = groupContacts(results, preferences, heading).flatMap((group) => group.contacts);
   const chosen = selected.flatMap((id) => people.get(id) ?? []);
 
@@ -314,8 +318,11 @@ export function Workspace({
       key={pair ? pairKey(pair) : "all"}
       conflicts={unsent.conflicts}
       pairs={reviewPairs}
+      fixes={vault.fixes}
       people={people}
       open={open}
+      edit={(id) => open(id, "edit")}
+      update={vault.updateEach}
       distinct={(item) => {
         set("distinct", [...new Set([...preferences.distinct, pairKey(item)])]);
         setPair(undefined);
@@ -334,7 +341,7 @@ export function Workspace({
   useBack(view === "Relationships", () => show("List"));
   useBack(page !== "contacts", leavePage);
   useBack(selected.length > 0, () => select([]));
-  const reviews = pairs.length + unsent.conflicts.length;
+  const reviews = pairs.length + unsent.conflicts.length + vault.fixes.length;
   const askSignOut = () =>
     ask({
       title: "Sign Out of This Device?",
@@ -503,6 +510,7 @@ export function Workspace({
                 <ReviewBanner
                   duplicates={pairs.length}
                   conflicts={unsent.conflicts.length}
+                  fixes={vault.fixes.length}
                   review={() => go("review")}
                   dismiss={() => dismiss(reviewKey)}
                 />

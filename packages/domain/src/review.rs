@@ -8,6 +8,7 @@ use uuid::Uuid;
 use crate::book::{Book, ContactEntry, Item, Write};
 use crate::contact::{Contact, Link};
 use crate::error::{Outcome, require};
+use crate::fixes::is_email;
 use crate::text::{digits, fold, key};
 
 /// Most pairs that one review shows.
@@ -46,9 +47,7 @@ fn signals(contact: &Contact) -> Vec<(&'static str, String)> {
         contact
             .custom
             .iter()
-            .filter(|(label, address)| {
-                matches!(fold(label).as_str(), "email" | "e-mail") && address.contains('@')
-            })
+            .filter(|(label, address)| is_email(label) && address.contains('@'))
             .map(|(_, address)| ("Same Email", key(address))),
     );
     found

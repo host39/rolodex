@@ -7,7 +7,8 @@ use jiff::{SignedDuration, Timestamp, ToSpan};
 use rolodex_domain::{
     Book, Changes, Contact, ContactError, Entry, Filters, Item, Link, MergePlan, Question,
     Selection, Shared, StoredFile, View, Write, answer, caller_name, connect, duplicates,
-    export_contact, facets, merge, parse_import, plan_merge, read_proposal, select, upcoming_dates,
+    export_contact, facets, fixes, merge, parse_import, plan_merge, read_proposal, select,
+    upcoming_dates,
 };
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -191,6 +192,51 @@ fn last_edited_looks_back_from_now() {
     assert_eq!(find_after(8), [0, 1, 1, 0]);
     assert_eq!(find_after(300), [0, 0, 1, 0]);
     assert_eq!(find_after(366), [0, 0, 0, 1]);
+}
+
+#[test]
+fn mistakes_are_found_and_most_put_right() {
+    let lost = Link::to("Friend", id(9));
+    let mut book = book([
+        json!({ "name": "Ada", "tags": ["Work", "Home"], "phone_sync": true }),
+        json!({ "name": "Bo", "tags": ["work", "Work "], "custom": { "E-Mail": "bo at example" } }),
+        json!({ "name": "Cy", "tags": ["Work"], "dates": { "Birthday": "2999-01-01" } }),
+        json!({
+            "name": "Di", "phone_sync": true, "numbers": ["5550100"],
+            "custom": { "Email": "di@example.org; d@mail.example.org" },
+            "dates": { "Birthday": "1990-01-01", "Visit": "2999-01-01" },
+        }),
+    ]);
+    let mut di = book.item(id(4)).expect("there").clone();
+    let Item::Contact(contact) = &mut di.item else {
+        panic!("not a contact");
+    };
+    contact.relationships = vec![lost, Link::named("Boss", "Eve")];
+    book.insert(id(4), di);
+
+    let found = fixes(&book, TODAY);
+    let short: Vec<_> = found
+        .iter()
+        .map(|fix| (fix.id, fix.found.as_str(), fix.changes.is_some()))
+        .collect();
+    let expected = [
+        (id(1), "", false),
+        (id(2), "bo at example", false),
+        (id(2), "work, Work ", true),
+        (id(3), "2999-01-01", false),
+        (id(4), "Friend", true),
+    ];
+    assert_eq!(short, expected);
+    for fix in found {
+        if let Some(changes) = fix.changes {
+            let write = book.update(fix.id, 1, changes, TODAY).expect("fixed");
+            store(&mut book, [write]);
+        }
+    }
+    assert_eq!(book.get(id(2)).expect("Bo").contact.tags, ["Work"]);
+    let links = &book.get(id(4)).expect("Di").contact.relationships;
+    assert_eq!(links, &[Link::named("Boss", "Eve")]);
+    assert_eq!(fixes(&book, TODAY).len(), 3);
 }
 
 #[test]

@@ -131,6 +131,14 @@ export interface Duplicate {
   reasons: string[];
 }
 
+/** Something that is probably a mistake. Without `changes` only the person can put it right. */
+export interface Fix {
+  id: string;
+  problem: string;
+  found: string;
+  changes?: Changes;
+}
+
 export interface Facet {
   value: string;
   count: number;
@@ -164,6 +172,7 @@ export interface Overview {
   links: Record<string, Link[]>;
   facets: Record<FacetKey, Facet[]>;
   duplicates: Duplicate[];
+  fixes: Fix[];
   views: SavedView[];
   relationshipPairs: [string, string][];
 }

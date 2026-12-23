@@ -262,8 +262,8 @@ impl Rolodex {
         write(self.0.read_caller_names())
     }
 
-    pub fn overview(&self) -> Answer<String> {
-        write(self.0.read_overview())
+    pub fn overview(&self, today: &str) -> Answer<String> {
+        write(self.0.read_overview(read_day(today)?))
     }
 
     pub fn search(&self, filters: &str, today: &str, days: u32) -> Answer<String> {

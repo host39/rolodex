@@ -79,6 +79,27 @@ test("sorts and filters by when contacts were added and edited", async ({ page }
   await expect(names).toHaveText(["Zoe"]);
 });
 
+test("finds mistakes and puts them right", async ({ page }) => {
+  await start(page);
+  const contacts = [
+    { name: "Ann", tags: ["Climbing"] },
+    { name: "Ben", tags: ["Climbing"], custom: { Email: "ben at example" } },
+    { name: "Cy", tags: ["climbing"] },
+  ];
+  await importFile(page, "Rolodex File", JSON.stringify({ contacts }));
+  await expect(page.getByText(/2 Probable Mistakes/)).toBeVisible();
+  await press(page, "Review");
+  const review = dialog(page, "Review");
+  const row = (name: string) => review.getByRole("row", { name: new RegExp(`^${name} `) });
+  await expect(row("Ben")).toContainText("ben at example");
+  await press(row("Cy"), "Fix");
+  await expect(row("Cy")).toHaveCount(0);
+  await press(row("Ben"), "Edit");
+  await expect(page.getByRole("dialog", { name: /Edit/ }).getByLabel("Email")).toHaveValue(
+    "ben at example"
+  );
+});
+
 test("saves filters as a view, renames it and removes it", async ({ page }) => {
   await start(page);
   const view = (name: string) =>
