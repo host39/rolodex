@@ -5,9 +5,9 @@ use std::collections::{BTreeMap, HashMap};
 use jiff::Timestamp;
 use jiff::civil::Date;
 use rolodex_domain::{
-    Changes, Connection, Contact, ContactEntry, Duplicate, Facets, Filters, Fix, Occurrence, PAIRS,
-    Question, Shared, View, answer, caller_name, connect, duplicates, facets, fixes, merge,
-    plan_merge, read_proposal, upcoming_dates,
+    Birthday, Changes, Connection, Contact, ContactEntry, Duplicate, Facets, Filters, Fix,
+    Occurrence, PAIRS, Question, Shared, View, answer, birthdays, caller_name, connect, duplicates,
+    facets, fixes, merge, plan_merge, read_proposal, upcoming_dates,
 };
 use serde::Serialize;
 use serde_json::{Map, Value};
@@ -148,6 +148,13 @@ impl<D: Device> Client<D> {
                 .collect(),
             relationship_pairs: PAIRS,
         })
+    }
+
+    /// Whose birthday is at most `days` away.
+    pub fn read_birthdays(&self, today: Date, days: u32) -> Outcome<Vec<Birthday>> {
+        let state = self.state.borrow();
+        state.key()?;
+        Ok(birthdays(&state.book, today, days))
     }
 
     /// What the phone's own contacts should hold, as a JSON object by id.

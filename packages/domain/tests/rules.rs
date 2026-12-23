@@ -6,9 +6,9 @@ use jiff::civil::{Date, date};
 use jiff::{SignedDuration, Timestamp, ToSpan};
 use rolodex_domain::{
     Book, Changes, Contact, ContactError, Entry, Filters, Item, Link, MergePlan, Question,
-    Selection, Shared, StoredFile, View, Write, answer, caller_name, connect, duplicates,
-    export_contact, facets, fixes, merge, parse_import, plan_merge, read_proposal, select,
-    upcoming_dates,
+    Selection, Shared, StoredFile, View, Write, answer, birthdays, caller_name, connect,
+    duplicates, export_contact, facets, fixes, merge, parse_import, plan_merge, read_proposal,
+    select, upcoming_dates,
 };
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -285,6 +285,30 @@ fn views_have_one_name_and_one_set_of_filters() {
     let gone = book.delete_view(id(50)).expect("deleted");
     store(&mut book, [gone]);
     assert_eq!(names(&book), both[..1]);
+}
+
+#[test]
+fn birthdays_are_announced_some_days_before() {
+    let born = |name: &str, day: &str| json!({ "name": name, "dates": { "Birthday": day } });
+    let mut gone = born("Gone", "1990-06-15");
+    gone["archived"] = json!(true);
+    let book = book([
+        born("Cy", "1990-06-18"),
+        born("Ada", "1815-06-15"),
+        born("Bo", "1990-06-15"),
+        born("Late", "1990-06-14"),
+        born("Future", "2025-06-16"),
+        json!({ "name": "Wed", "dates": { "Anniversary": "2010-06-15" } }),
+        gone,
+    ]);
+    let names = |today: Date, days: u32| {
+        let found = birthdays(&book, today, days).into_iter();
+        found.map(|birthday| birthday.name).collect::<Vec<_>>()
+    };
+    assert_eq!(names(TODAY, 0), ["Ada", "Bo"]);
+    assert_eq!(names(TODAY, 2), ["Ada", "Bo"]);
+    assert_eq!(names(TODAY, 3), ["Ada", "Bo", "Cy"]);
+    assert_eq!(birthdays(&book, TODAY, 3)[2].date, date(2025, 6, 18));
 }
 
 #[test]

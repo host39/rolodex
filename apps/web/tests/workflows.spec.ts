@@ -100,6 +100,27 @@ test("finds mistakes and puts them right", async ({ page }) => {
   );
 });
 
+test("announces birthdays", async ({ page }) => {
+  await page.clock.setFixedTime("2026-06-15T10:00:00");
+  await start(page);
+  const contacts = [
+    { name: "Ann", dates: { Birthday: "1990-06-15" } },
+    { name: "Ben", dates: { Birthday: "1991-06-20" } },
+  ];
+  await importFile(page, "Rolodex File", JSON.stringify({ contacts }));
+  const banner = page.getByRole("region", { name: "Birthdays" });
+  await expect(banner.getByRole("button", { name: "Ann Today" })).toBeVisible();
+  await expect(banner.getByText("Ben")).toHaveCount(0);
+  await press(banner, "Close");
+  await expect(banner).toHaveCount(0);
+
+  await menu(page, "Settings");
+  await page.getByLabel("Birthday Reminders").selectOption("7 Days Before");
+  await press(page, "Contacts");
+  await banner.getByRole("button", { name: "Ben 20 Jun" }).click();
+  await expect(dialog(page, "Ben")).toBeVisible();
+});
+
 test("saves filters as a view, renames it and removes it", async ({ page }) => {
   await start(page);
   const view = (name: string) =>

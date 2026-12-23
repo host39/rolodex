@@ -1,7 +1,9 @@
 use jiff::ToSpan;
 use jiff::civil::Date;
 use serde::Serialize;
+use uuid::Uuid;
 
+use crate::book::Book;
 use crate::contact::Contact;
 use crate::error::{Outcome, require};
 use crate::text::fold;
@@ -36,6 +38,38 @@ fn next_time(date: Date, today: Date) -> Option<Date> {
     let year = today.year().checked_add(i16::from(passed))?;
     let month = Date::new(year, date.month(), 1).ok()?;
     Date::new(year, date.month(), date.day().min(month.days_in_month())).ok()
+}
+
+/// A birthday that is near.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+pub struct Birthday {
+    pub id: Uuid,
+    pub name: String,
+    pub date: Date,
+}
+
+/// The birthdays of active contacts from `today` until `days` later, soonest first. `days` can be
+/// zero.
+pub fn birthdays(book: &Book, today: Date, days: u32) -> Vec<Birthday> {
+    let last = today.saturating_add(i64::from(days.min(MAX_WINDOW)).days());
+    let mut found: Vec<Birthday> = book
+        .active()
+        .filter_map(|(id, entry)| {
+            let dates = entry.contact.dates.iter();
+            let date = dates
+                // One in the future is a mistake.
+                .filter(|(label, stored)| is_birthday(label) && **stored < today)
+                .filter_map(|(_, stored)| next_time(*stored, today))
+                .min()?;
+            (date <= last).then(|| Birthday {
+                id,
+                name: entry.contact.name.clone(),
+                date,
+            })
+        })
+        .collect();
+    found.sort_by_cached_key(|birthday| (birthday.date, fold(&birthday.name)));
+    found
 }
 
 /// The dates of a contact from `today` until `days` later, soonest first. Birthdays and
