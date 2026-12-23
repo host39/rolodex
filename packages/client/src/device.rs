@@ -1,5 +1,6 @@
 use std::collections::BTreeSet;
 
+use jiff::Timestamp;
 use rolodex_contracts::{RecordState, RecordWrite};
 use rsauth::vault::Header;
 use serde::{Deserialize, Serialize};
@@ -36,6 +37,9 @@ pub trait Device {
         records: &[RecordState],
         anew: bool,
     ) -> Result<(), DeviceError>;
+
+    /// The time now, by the clock of the device.
+    fn now(&self) -> Timestamp;
 
     /// Changes that the server does not have yet, still encrypted.
     async fn load_waiting(&self, user_id: Uuid) -> Result<Vec<RecordWrite>, DeviceError>;

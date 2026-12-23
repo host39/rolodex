@@ -2,8 +2,8 @@
 
 use std::collections::HashMap;
 
-use jiff::ToSpan;
 use jiff::civil::{Date, date};
+use jiff::{SignedDuration, Timestamp, ToSpan};
 use rolodex_domain::{
     Book, Changes, Contact, ContactError, Entry, Filters, Link, MergePlan, Question, Selection,
     Shared, StoredFile, Write, answer, caller_name, connect, duplicates, export_contact, facets,
@@ -13,6 +13,8 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 const TODAY: Date = date(2025, 6, 15);
+/// Noon of that day.
+const NOW: Timestamp = Timestamp::constant(1_749_988_800, 0);
 
 fn id(number: u128) -> Uuid {
     Uuid::from_u128(number)
@@ -51,6 +53,7 @@ fn store(book: &mut Book, writes: impl IntoIterator<Item = Write>) {
                 write.id,
                 Entry {
                     revision: write.revision + 1,
+                    times: book.times(write.id, NOW),
                     contact,
                 },
             ),
@@ -72,7 +75,7 @@ fn book(contacts: impl IntoIterator<Item = Value>) -> Book {
 
 fn find(book: &Book, filters: Value) -> Vec<String> {
     let filters: Filters = serde_json::from_value(filters).expect("filters");
-    let found = book.search(&filters, TODAY, 30).expect("a search");
+    let found = book.search(&filters, NOW, TODAY, 30).expect("a search");
     found
         .iter()
         .map(|(_, entry)| entry.contact.name.clone())
@@ -126,16 +129,20 @@ fn filters_narrow_together() {
     let filters = json!({
         "starred": true, "met": ["station café"], "tag": ["work", "none"], "employer": ["example"],
         "relationship": ["friend"], "phone_sync": true, "hasPhoto": true, "city": ["osl"],
-        "birthdayMonth": 2, "hasCustom": ["gift ideas"],
+        "hasBirthday": true, "birthdayMonth": 2, "lastEdited": "pastWeek", "hasCustom": ["gift ideas"],
     });
     assert_eq!(find(&book, filters.clone()), ["Alice"]);
     for (key, value) in filters.as_object().expect("filters") {
+        if key == "lastEdited" {
+            assert_eq!(find(&book, json!({ key: value })).len(), 2);
+            continue;
+        }
         assert_eq!(find(&book, json!({ key: value })), ["Alice"], "{key}");
     }
     assert_eq!(
         find(
             &book,
-            json!({ "starred": false, "phone_sync": false, "hasPhoto": false })
+            json!({ "starred": false, "phone_sync": false, "hasPhoto": false, "hasBirthday": false })
         ),
         ["Other"]
     );
@@ -156,9 +163,27 @@ fn filters_narrow_together() {
         json!({ "q": "x".repeat(513) }),
     ] {
         let filters: Filters = serde_json::from_value(refused).expect("filters");
-        assert!(book.search(&filters, TODAY, 30).is_err());
+        assert!(book.search(&filters, NOW, TODAY, 30).is_err());
     }
     assert!(serde_json::from_value::<Filters>(json!({ "other": true })).is_err());
+}
+
+#[test]
+fn last_edited_looks_back_from_now() {
+    let mut book = book([json!({ "name": "Ada" })]);
+    let mut entry = book.get(id(1)).expect("there").clone();
+    let mut find_after = |days: i64| {
+        entry.times.edited = NOW - SignedDuration::from_hours(24 * days);
+        book.insert(id(1), entry.clone());
+        ["pastWeek", "pastMonth", "pastYear", "overYearAgo"]
+            .map(|wanted| find(&book, json!({ "lastEdited": wanted })).len())
+    };
+    // A clock that is ahead counts as just now.
+    assert_eq!(find_after(-1), [1, 1, 1, 0]);
+    assert_eq!(find_after(7), [1, 1, 1, 0]);
+    assert_eq!(find_after(8), [0, 1, 1, 0]);
+    assert_eq!(find_after(300), [0, 0, 1, 0]);
+    assert_eq!(find_after(366), [0, 0, 0, 1]);
 }
 
 #[test]
@@ -171,7 +196,10 @@ fn upcoming_looks_as_far_as_asked() {
     assert!(find(&book, json!({ "upcoming": true })).is_empty());
     assert_eq!(find(&book, json!({ "upcoming": false })).len(), 2);
     let filters: Filters = serde_json::from_value(json!({ "upcoming": true })).expect("filters");
-    assert_eq!(book.search(&filters, TODAY, 90).expect("found").len(), 1);
+    assert_eq!(
+        book.search(&filters, NOW, TODAY, 90).expect("found").len(),
+        1
+    );
 }
 
 #[test]

@@ -8,11 +8,33 @@ export const FILTER_LABELS: Record<FilterKey, string> = {
   relationship: "Relationship",
   employer: "Company",
   city: "City",
+  hasBirthday: "Birthday",
   birthdayMonth: "Birthday In",
+  lastEdited: "Last Edited",
   phone_sync: "Phone Sync",
   hasPhoto: "Photo",
   hasCustom: "Custom Field",
   q: "Search",
+};
+
+function monthName(month: number) {
+  return new Date(2000, month - 1, 1).toLocaleDateString("en-GB", { month: "long" });
+}
+
+/** What the values of a filter are called, where that is not the value itself. */
+export const FILTER_VALUES: { [Key in FilterKey]?: Record<string, string> } = {
+  hasBirthday: { true: "Saved", false: "Not Saved" },
+  phone_sync: { true: "On", false: "Off" },
+  hasPhoto: { true: "Has One", false: "Missing" },
+  lastEdited: {
+    pastWeek: "Past Week",
+    pastMonth: "Past Month",
+    pastYear: "Past Year",
+    overYearAgo: "Over a Year Ago",
+  },
+  birthdayMonth: Object.fromEntries(
+    Array.from({ length: 12 }, (_, index) => [index + 1, monthName(index + 1)])
+  ),
 };
 
 const FIELD_LABELS: Record<keyof ContactData, string> = {
@@ -61,11 +83,9 @@ export function fieldText(value: Changes[keyof ContactData]): string {
     .join(", ");
 }
 
-/** The day where the person is, as `2025-12-31`. */
+/** The day of a time where the person is, as `2025-12-31`. */
+export const dayOf = (time: string) => new Date(time).toLocaleDateString("sv");
 export const today = () => new Date().toLocaleDateString("sv");
-
-export const monthName = (month: number) =>
-  new Date(2000, month - 1, 1).toLocaleDateString("en-GB", { month: "long" });
 
 const day = (iso: string) => new Date(`${iso}T00:00:00`);
 export const shortDate = (iso: string) =>
@@ -96,10 +116,7 @@ export const job = (data: ContactData, separator = ", ") =>
   [data.work, data.employer].filter(Boolean).join(separator);
 
 export function filterText(key: FilterKey, values: string[]) {
-  if (key === "birthdayMonth") return values.map((value) => monthName(Number(value))).join(", ");
-  return values
-    .map((value) => (value === "true" ? "Yes" : value === "false" ? "No" : value))
-    .join(", ");
+  return values.map((value) => FILTER_VALUES[key]?.[value] ?? value).join(", ");
 }
 
 /** The heading over filtered results, such as "Work, Met at Orbit Labs". */

@@ -2,6 +2,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 
+use jiff::Timestamp;
 use jiff::civil::Date;
 use rolodex_domain::{
     Changes, Connection, Contact, Duplicate, Entry, Facets, Filters, Occurrence, PAIRS, Question,
@@ -23,6 +24,8 @@ use crate::state::{Client, State};
 pub struct ContactView {
     pub id: Uuid,
     pub revision: i64,
+    pub added: Timestamp,
+    pub edited: Timestamp,
     pub data: Contact,
     /// The file to show for the contact: the small copy of the first photo, if there is one.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -39,6 +42,8 @@ impl ContactView {
         Self {
             id,
             revision: entry.revision,
+            added: entry.times.added,
+            edited: entry.times.edited,
             photo: entry
                 .contact
                 .photos
@@ -112,7 +117,7 @@ impl<D: Device> Client<D> {
         let state = self.state.borrow();
         state.key()?;
         let book = &state.book;
-        let found = book.search(&Filters::default(), Date::MIN, 1)?;
+        let found = book.search(&Filters::default(), self.device.now(), Date::MIN, 1)?;
         Ok(Overview {
             records: found
                 .into_iter()
@@ -143,7 +148,7 @@ impl<D: Device> Client<D> {
         state.key()?;
         state
             .book
-            .search(filters, today, days)?
+            .search(filters, self.device.now(), today, days)?
             .into_iter()
             .map(|(id, entry)| {
                 let mut view = ContactView::summarize(id, entry);

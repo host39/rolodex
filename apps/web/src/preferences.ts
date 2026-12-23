@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 export const THEMES = ["Light", "Dark", "System"] as const;
 export const ACCENTS = ["Blue", "Green", "Rust", "Purple", "Ink"] as const;
 export const VIEWS = ["List", "Cards", "Relationships"] as const;
-export const SORTS = ["First Name", "Last Name"] as const;
+export const SORTS = ["First Name", "Last Name", "Recently Added"] as const;
 export const COLUMNS = [
   "Phone",
   "Email",

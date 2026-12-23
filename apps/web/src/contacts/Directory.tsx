@@ -1,6 +1,6 @@
 import { IconButton } from "@web/components/Controls";
 import { Avatar, ContactActions, Labels, StarButton } from "@web/components/Person";
-import { entry, job, shortDate } from "@web/format";
+import { dayOf, entry, job, monthOf, shortDate } from "@web/format";
 import type { Column, Preferences } from "@web/preferences";
 import type { Contact, Link } from "@web/types";
 import { Archive, Pencil, UsersRound } from "lucide-react";
@@ -28,6 +28,10 @@ export function sortContacts(contacts: Contact[], { sort, descending }: Preferen
   if (contacts.some(({ upcoming }) => upcoming))
     return [...contacts].sort((a, b) =>
       (a.upcoming?.[0]?.date ?? "").localeCompare(b.upcoming?.[0]?.date ?? "")
+    );
+  if (sort === "Recently Added")
+    return [...contacts].sort(
+      (a, b) => Date.parse(b.added) - Date.parse(a.added) || a.data.name.localeCompare(b.data.name)
     );
   const key = ({ data }: Contact) =>
     sort === "Last Name" ? `${lastName(data.name)} ${data.name}` : data.name;
@@ -179,8 +183,11 @@ function Card(props: DirectoryProps & { contact: Contact }) {
   );
 }
 
-const initial = ({ data }: Contact, { sort }: Preferences) =>
-  (sort === "Last Name" ? lastName(data.name) : data.name)[0]?.toUpperCase();
+/** What a new heading in the phone's list stands for. */
+const section = ({ added, data }: Contact, { sort }: Preferences) =>
+  sort === "Recently Added"
+    ? `Added ${monthOf(dayOf(added))}`
+    : (sort === "Last Name" ? lastName(data.name) : data.name)[0]?.toUpperCase();
 
 export function Directory(props: DirectoryProps) {
   const { contacts, preferences, heading } = props;
@@ -226,13 +233,13 @@ export function Directory(props: DirectoryProps) {
             {count !== undefined && ` · ${count.toLocaleString("en")}`}
           </h4>
           {members.map((contact, index) => {
-            const letter = initial(contact, preferences);
+            const heading = section(contact, preferences);
             const starts =
               title === "Everyone" &&
-              (!index || letter !== initial(members[index - 1], preferences));
+              (!index || heading !== section(members[index - 1], preferences));
             return (
               <Fragment key={contact.id}>
-                {starts && <h4 className="letter phone-only">{letter}</h4>}
+                {starts && <h4 className="letter phone-only">{heading}</h4>}
                 <Row {...props} contact={contact} template={template} dated={dated} />
               </Fragment>
             );

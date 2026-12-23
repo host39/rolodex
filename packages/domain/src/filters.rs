@@ -2,12 +2,37 @@ use std::collections::HashMap;
 use std::collections::HashSet;
 
 use jiff::civil::Date;
+use jiff::{SignedDuration, Timestamp};
 use serde::{Deserialize, Serialize};
 
+use crate::book::Entry;
 use crate::contact::Contact;
 use crate::dates::{is_birthday, upcoming_dates};
 use crate::error::{Outcome, require};
 use crate::text::{check_text, digits, fold, key};
+
+/// How long ago somebody last edited a contact.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub enum LastEdited {
+    PastWeek,
+    PastMonth,
+    PastYear,
+    OverYearAgo,
+}
+
+impl LastEdited {
+    fn matches(self, edited: Timestamp, now: Timestamp) -> bool {
+        let is_past =
+            |days: i64| now.duration_since(edited) <= SignedDuration::from_hours(24 * days);
+        match self {
+            Self::PastWeek => is_past(7),
+            Self::PastMonth => is_past(30),
+            Self::PastYear => is_past(365),
+            Self::OverYearAgo => !is_past(365),
+        }
+    }
+}
 
 /// What the list shows. A filter with several texts matches any of them, and different filters
 /// narrow the list together.
@@ -22,7 +47,9 @@ pub struct Filters {
     pub phone_sync: Option<bool>,
     pub has_photo: Option<bool>,
     pub upcoming: Option<bool>,
+    pub has_birthday: Option<bool>,
     pub birthday_month: Option<i8>,
+    pub last_edited: Option<LastEdited>,
     pub met: Vec<String>,
     pub tag: Vec<String>,
     pub relationship: Vec<String>,
@@ -38,12 +65,13 @@ pub struct Filters {
 pub(crate) struct Matcher {
     words: Vec<String>,
     filters: Filters,
+    now: Timestamp,
     today: Date,
     days: u32,
 }
 
 impl Matcher {
-    pub fn new(filters: &Filters, today: Date, days: u32) -> Outcome<Self> {
+    pub fn new(filters: &Filters, now: Timestamp, today: Date, days: u32) -> Outcome<Self> {
         require(
             filters.q.chars().count() <= 512,
             "The Search Is Longer Than 512 Characters",
@@ -77,13 +105,19 @@ impl Matcher {
                 .map(str::to_owned)
                 .collect(),
             filters,
+            now,
             today,
             days,
         })
     }
 
-    pub fn matches(&self, contact: &Contact) -> bool {
-        self.matches_flags(contact) && self.matches_texts(contact) && self.matches_words(contact)
+    pub fn matches(&self, entry: &Entry) -> bool {
+        let contact = &entry.contact;
+        let is_edited = |wanted: LastEdited| wanted.matches(entry.times.edited, self.now);
+        self.filters.last_edited.is_none_or(is_edited)
+            && self.matches_flags(contact)
+            && self.matches_texts(contact)
+            && self.matches_words(contact)
     }
 
     fn matches_flags(&self, contact: &Contact) -> bool {
@@ -93,6 +127,7 @@ impl Matcher {
             phone_sync,
             has_photo,
             upcoming,
+            has_birthday,
             birthday_month,
             ..
         } = self.filters;
@@ -101,6 +136,10 @@ impl Matcher {
             && is(starred, contact.starred)
             && is(phone_sync, contact.phone_sync)
             && is(has_photo, !contact.photos.is_empty())
+            && is(
+                has_birthday,
+                contact.dates.keys().any(|label| is_birthday(label)),
+            )
             && upcoming.is_none_or(|wanted| {
                 upcoming_dates(contact, self.today, self.days)
                     .is_ok_and(|dates| wanted != dates.is_empty())

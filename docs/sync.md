@@ -69,7 +69,7 @@ Everything works from the encrypted copy on the device, in an installed app and 
 
 A change that cannot reach the server is encrypted and kept on the device. It waits together with its files, survives a restart, and goes out at the next exchange. After a write without an answer, the device first looks whether the server stored it.
 
-Another device may have changed the same contact in the meantime. If both sides hold the same, nothing happens. Otherwise the contact is listed under **Review**, field by field, and the person decides. No clock decides, and nothing is overwritten before that.
+Another device may have changed the same contact in the meantime. If both sides hold the same, nothing happens. Otherwise the contact is listed under **Review**, field by field, and the person decides. No clock decides, and nothing is overwritten before that. When a contact was added and last edited comes from the clocks of the devices. It is encrypted with the contact, and only for sorting and filters.
 
 - A contact that another device deleted and the person keeps becomes a new contact. Its files that are not on this device are gone.
 - When a restored server lost files, the device sends the ones that it has, which are small copies of photos most of the time. The others leave their contacts.

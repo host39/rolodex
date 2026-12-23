@@ -1,13 +1,12 @@
 import { Failure, Toggle } from "@web/components/Controls";
 import { Dialog } from "@web/components/Dialog";
 import { CheckList, showText, toggled, withValues } from "@web/contacts/FilterBar";
-import { FILTER_LABELS, monthName } from "@web/format";
+import { FILTER_LABELS, FILTER_VALUES, filterText } from "@web/format";
 import type { Facet, FacetKey, FilterKey, Filters, Overview } from "@web/types";
 import { useCount } from "@web/vault";
 import { useId, useState } from "react";
 
 const SEVERAL = "\0several";
-const MONTHS = Array.from({ length: 12 }, (_, index) => index + 1);
 
 interface Props {
   filters: Filters;
@@ -33,13 +32,13 @@ function useDraft({ filters, change, close }: Props) {
 function Choice({
   name,
   values = [],
-  options,
+  options = Object.keys(FILTER_VALUES[name] ?? {}).map((value) => ({ value })),
   any = "Any",
   set,
 }: {
   name: FilterKey;
   values?: string[];
-  options: { value: string; text?: string }[];
+  options?: { value: string }[];
   any?: string;
   set: (key: FilterKey, values: string[]) => void;
 }) {
@@ -53,10 +52,10 @@ function Choice({
         }
       >
         <option value="">{any}</option>
-        {values.length > 1 && <option value={SEVERAL}>{values.join(", ")}</option>}
-        {options.map(({ value, text }) => (
+        {values.length > 1 && <option value={SEVERAL}>{filterText(name, values)}</option>}
+        {options.map(({ value }) => (
           <option key={value} value={value}>
-            {text ?? value}
+            {filterText(name, [value])}
           </option>
         ))}
       </select>
@@ -93,11 +92,6 @@ function Contains({
   );
 }
 
-const YES_OR_NO = [
-  { value: "true", text: "On" },
-  { value: "false", text: "Off" },
-];
-
 export function MoreFilters(props: Props) {
   const { draft, count, set, apply } = useDraft(props);
   const { facets } = props.overview;
@@ -120,23 +114,11 @@ export function MoreFilters(props: Props) {
             options={facets.relationship}
             set={set}
           />
-          <Choice
-            name="birthdayMonth"
-            values={draft.birthdayMonth}
-            any="Any Month"
-            options={MONTHS.map((month) => ({ value: String(month), text: monthName(month) }))}
-            set={set}
-          />
-          <Choice name="phone_sync" values={draft.phone_sync} options={YES_OR_NO} set={set} />
-          <Choice
-            name="hasPhoto"
-            values={draft.hasPhoto}
-            options={[
-              { value: "true", text: "Has One" },
-              { value: "false", text: "Missing" },
-            ]}
-            set={set}
-          />
+          <Choice name="birthdayMonth" values={draft.birthdayMonth} any="Any Month" set={set} />
+          <Choice name="phone_sync" values={draft.phone_sync} set={set} />
+          <Choice name="lastEdited" values={draft.lastEdited} any="Any Time" set={set} />
+          <Choice name="hasBirthday" values={draft.hasBirthday} set={set} />
+          <Choice name="hasPhoto" values={draft.hasPhoto} set={set} />
         </div>
         {facets.hasCustom.length > 0 && (
           <>
@@ -230,6 +212,23 @@ export function FilterSheet(props: Props) {
       {flag("starred")}
       {flag("upcoming")}
       {flag("phone_sync")}
+      <h4>{FILTER_LABELS.lastEdited}</h4>
+      <div className="wrap">
+        {Object.entries(FILTER_VALUES.lastEdited ?? {}).map(([value, text]) => {
+          const on = draft.lastEdited?.[0] === value;
+          return (
+            <button
+              type="button"
+              key={value}
+              className="chip"
+              aria-pressed={on}
+              onClick={() => set("lastEdited", on ? [] : [value])}
+            >
+              {text}
+            </button>
+          );
+        })}
+      </div>
       <footer className="sticky">
         <button type="button" className="button quiet" onClick={() => apply({})}>
           Clear All

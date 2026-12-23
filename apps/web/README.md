@@ -14,7 +14,7 @@ The web app that the server delivers. It downloads encrypted contacts, opens the
 
 ## Contact Tools
 
-- Move between List, Cards and Relationships without losing the active filters. Each filter takes several values and matches any of them, and different filters narrow the list together.
+- Move between List, Cards and Relationships without losing the active filters. Each filter takes several values and matches any of them, and different filters narrow the list together. The list can also start with the contacts that were added last.
 - The archive has its own search. Restore a contact there, or delete it forever after a confirmation.
 - Select several contacts to label, export or archive them, or to choose them for the phone.
 - Import previews a JSON, CSV or vCard file before writing. Exports are not encrypted and need a confirmation.
