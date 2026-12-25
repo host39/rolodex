@@ -77,17 +77,17 @@ export function Transfer({ close, refresh }: { close: () => void; refresh: () =>
     });
 
   return (
-    <Dialog title="Import and Export" close={() => busy || close()}>
-      <Tabs
-        options={TABS}
-        value={tab}
-        change={(next) => {
-          setTab(next);
-          setPreview(undefined);
-          setError("");
-        }}
-      />
+    <Dialog title="Import and Export" close={close} busy={busy}>
       <fieldset disabled={busy}>
+        <Tabs
+          options={TABS}
+          value={tab}
+          change={(next) => {
+            setTab(next);
+            setPreview(undefined);
+            setError("");
+          }}
+        />
         {tab === "Import" ? (
           <>
             {SOURCES.map((option) => (

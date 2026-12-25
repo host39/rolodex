@@ -14,9 +14,9 @@ export function IconButton({
   );
 }
 
-export function CloseButton({ close }: { close: () => void }) {
+export function CloseButton({ close, disabled }: { close: () => void; disabled?: boolean }) {
   return (
-    <IconButton name="Close" onClick={close}>
+    <IconButton name="Close" onClick={close} disabled={disabled}>
       <X />
     </IconButton>
   );

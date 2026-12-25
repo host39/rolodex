@@ -11,16 +11,21 @@ export function Dialog({
   subtitle,
   close,
   kind = "",
+  busy = false,
   children,
 }: {
   title: string;
   subtitle?: string;
   close: () => void;
   kind?: "" | "drawer" | "wide" | "full" | "sheet" | "small";
+  busy?: boolean;
   children: ReactNode;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
-  useBack(true, close);
+  const dismiss = () => {
+    if (!busy) close();
+  };
+  useBack(true, dismiss);
   useEffect(() => {
     const element = dialog.current;
     element?.showModal();
@@ -41,7 +46,7 @@ export function Dialog({
       onCancel={(event) => {
         event.preventDefault();
         event.stopPropagation();
-        close();
+        dismiss();
       }}
     >
       {kind !== "drawer" && (
@@ -50,7 +55,7 @@ export function Dialog({
             <h2>{title}</h2>
             {subtitle && <small>{subtitle}</small>}
           </div>
-          <CloseButton close={close} />
+          <CloseButton close={dismiss} disabled={busy} />
         </header>
       )}
       {children}

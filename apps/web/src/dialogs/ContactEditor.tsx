@@ -263,29 +263,31 @@ export function ContactEditor({
   }));
   const [extra, setExtra] = useState(Boolean(contact));
   const [popup, setPopup] = useState<"" | "photo" | "relationship">("");
-  const [busy, setBusy] = useState(false);
+  const [working, setWorking] = useState("");
+  const busy = Boolean(working);
   const [error, setError] = useState("");
   const set = (part: Partial<Draft>) => setDraft((current) => ({ ...current, ...part }));
 
-  async function run(action: () => Promise<void>) {
-    setBusy(true);
+  async function run(status: string, action: () => Promise<void>) {
+    if (busy) return;
+    setWorking(status);
     setError("");
     try {
       await action();
     } catch (reason) {
       setError(message(reason));
     } finally {
-      setBusy(false);
+      setWorking("");
     }
   }
   const submit = () =>
-    run(async () => {
+    run("Saving…", async () => {
       const changes = changesOf(draft, original);
       if (contact && !Object.keys(changes).length) close();
       else await save(changes);
     });
   const attach = (file: File) =>
-    run(async () => {
+    run("Uploading…", async () => {
       const item = await files.saveAttachment(file);
       setDraft((current) => ({ ...current, attachments: [...current.attachments, item] }));
     });
@@ -350,7 +352,7 @@ export function ContactEditor({
   );
 
   return (
-    <Dialog title={title} kind={contact ? "drawer" : "full"} close={() => busy || close()}>
+    <Dialog title={title} kind={contact ? "drawer" : "full"} close={close} busy={busy}>
       <form
         className="editor"
         onSubmit={(event) => {
@@ -363,7 +365,7 @@ export function ContactEditor({
           <header>
             <Avatar name={contact.data.name} contact={contact} size={40} />
             <h2 className="grow">{title}</h2>
-            <button type="button" className="button quiet" onClick={close}>
+            <button type="button" className="button quiet" disabled={busy} onClick={close}>
               Cancel
             </button>
             <button type="submit" className="button accent" disabled={busy}>
@@ -372,6 +374,7 @@ export function ContactEditor({
           </header>
         )}
         <fieldset disabled={busy} className={contact ? "drawer-body" : ""}>
+          {busy && <p role="status">{working}</p>}
           <Failure text={error} />
           {contact ? (
             <>
@@ -465,7 +468,7 @@ export function ContactEditor({
               {extra ? "Fewer Fields" : "More Fields"}
             </button>
             <span className="grow" />
-            <button type="button" className="button quiet" onClick={close}>
+            <button type="button" className="button quiet" disabled={busy} onClick={close}>
               Cancel
             </button>
             <button type="submit" className="button accent" disabled={busy}>

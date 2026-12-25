@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, type Route, test } from "@playwright/test";
 import { dialog, importFile, menu, press, start } from "@tests/rolodex";
 
 test("creates, links, archives, restores and deletes", async ({ page }) => {
@@ -234,4 +234,48 @@ test("a suggestion is compared first and saved only when used", async ({ page })
   await expect(review.getByText("Teacher")).toBeVisible();
   await press(review, "Use");
   await expect(review.getByRole("status")).toHaveText("Saved to Charlie Lake");
+});
+
+test("a pending save cannot be dismissed", async ({ page }) => {
+  await start(page);
+  for (const editing of [false, true]) {
+    const savedName = editing ? "Patient Updated" : "Patient Contact";
+    let release = () => {};
+    let started = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const arrived = new Promise<void>((resolve) => {
+      started = resolve;
+    });
+    const handler = async (route: Route) => {
+      if (route.request().method() === "POST") {
+        started();
+        await held;
+      }
+      await route.continue();
+    };
+    await page.route("**/api/v1/records", handler);
+    try {
+      if (editing) await press(dialog(page, "Patient Contact"), "Edit");
+      else await press(page, "New Contact");
+      const editor = dialog(page, editing ? "Edit Patient Contact" : "New Contact");
+      await editor.getByLabel("First Name").fill("Patient");
+      await editor.getByLabel("Last Name").fill(editing ? "Updated" : "Contact");
+      await press(editor, editing ? "Save" : "Save Contact");
+      await arrived;
+      await expect(editor.getByRole("button", { name: "Cancel", exact: true })).toBeDisabled();
+      if (!editing) {
+        await expect(editor.getByRole("button", { name: "Close", exact: true })).toBeDisabled();
+      }
+      await expect(editor.getByRole("status")).toHaveText("Saving…");
+      await page.keyboard.press("Escape");
+      await expect(editor).toBeVisible();
+      release();
+      await expect(dialog(page, savedName).getByRole("heading", { name: savedName })).toBeVisible();
+    } finally {
+      release();
+      await page.unroute("**/api/v1/records", handler);
+    }
+  }
 });
