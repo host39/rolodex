@@ -137,6 +137,7 @@ fn log(error: Option<&DomainError>, status: StatusCode, body: &ErrorResponse) {
             status = status_code,
             code,
             reason = body.error,
+            field = body.field.as_deref(),
             request_id,
             "middleware.error.client"
         );

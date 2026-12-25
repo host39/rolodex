@@ -1,6 +1,8 @@
 //! Request extractors that fail with the shared error body instead of axum's plain text.
 
-use axum::extract::rejection::JsonRejection;
+use std::error::Error;
+
+use axum::extract::rejection::{JsonDataError, JsonRejection};
 use axum::extract::{FromRequest, FromRequestParts, Path, Query, Request};
 use axum::http::StatusCode;
 use axum::http::request::Parts;
@@ -88,8 +90,45 @@ fn reject(rejection: &JsonRejection) -> HttpError {
             "Request body must be JSON (Content-Type: application/json).",
             "UNSUPPORTED_MEDIA_TYPE",
         ),
-        _ => HttpError::Domain(DomainError::validation(rejection.body_text())),
+        _ => {
+            let error = match rejection {
+                JsonRejection::JsonDataError(data) => {
+                    let error =
+                        DomainError::validation("JSON fields do not match the request format.");
+                    match known_json_field(data) {
+                        Some(field) => error.with_field(field),
+                        None => error,
+                    }
+                }
+                JsonRejection::JsonSyntaxError(_) => DomainError::validation("Malformed JSON."),
+                _ => DomainError::validation("Could not read the JSON request body."),
+            };
+            HttpError::Domain(error)
+        }
     }
+}
+
+// Error paths can contain keys supplied by the caller. Return only fixed names from WriteRequest
+// and its nested types. Do not format the path, its segments, or the underlying parser error.
+fn known_json_field(error: &JsonDataError) -> Option<&'static str> {
+    let mut cause = error.source();
+    while let Some(error) = cause {
+        if let Some(error) = error.downcast_ref::<serde_path_to_error::Error<serde_json::Error>>() {
+            let segment = error
+                .path()
+                .iter()
+                .filter_map(|segment| match segment {
+                    serde_path_to_error::Segment::Map { key } => Some(key.as_str()),
+                    _ => None,
+                })
+                .next_back()?;
+            return ["writes", "id", "revision", "body", "kid", "sealed", "files"]
+                .into_iter()
+                .find(|field| *field == segment);
+        }
+        cause = error.source();
+    }
+    None
 }
 
 #[cfg(test)]
