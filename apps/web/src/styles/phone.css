@@ -330,6 +330,9 @@
   .editor h2 {
     font-size: 18px;
   }
+  .editor footer .button {
+    min-height: 44px;
+  }
   .sticky {
     position: sticky;
     bottom: -20px;
