@@ -39,8 +39,8 @@
   }
   .search-mode button {
     justify-content: center;
-    width: 38px;
-    height: 38px;
+    width: 44px;
+    height: 44px;
     padding: 0;
     border-radius: 50%;
     background: var(--chip);
@@ -110,8 +110,14 @@
   .chip-more {
     order: 2;
     justify-content: center;
-    width: 36px;
+    width: 44px;
+    min-height: 44px;
     padding: 0;
+  }
+  .top .icon-button,
+  dialog header .icon-button {
+    min-width: 44px;
+    min-height: 44px;
   }
   .new-contact {
     position: fixed;
@@ -323,6 +329,9 @@
   }
   .editor h2 {
     font-size: 18px;
+  }
+  .editor footer .button {
+    min-height: 44px;
   }
   .sticky {
     position: sticky;

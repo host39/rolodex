@@ -43,6 +43,24 @@ An assistant on your computer can look up contacts over MCP and suggest changes.
 | `lookup` | The shared fields of one contact |
 | `propose` | A checked suggestion. Nothing is saved before you open it in **Review** and use it |
 
+For GitHub Copilot in VS Code, run **MCP: Open User Configuration** from the
+Command Palette and add Rolodex under `servers` in the user `mcp.json`.
+
+```json
+{
+  "servers": {
+    "rolodex": { "type": "stdio", "command": "rolodex", "args": ["mcp"] }
+  }
+}
+```
+
+Run VS Code and Rolodex on the same Linux computer, and use the absolute path
+to the installed executable if VS Code cannot find it. In Copilot Chat, enable
+Rolodex's tools and ask for a contact you shared. If you have a candidate value
+for a missing field, ask Copilot to propose it, then compare it under **Review**
+before using it. For a photo from your gallery, save the image locally and use
+the contact's **Choose Photo** dialog.
+
 - **The company behind the assistant can read and keep what is shared.** Choose as little as you need.
 - Notes, relationships, photos and files are never shared.
 - It works while Rolodex is open and unlocked. `rolodex mcp` has neither the key nor a contact. It asks the window through a socket in `$XDG_RUNTIME_DIR/rolodex` that only your own programs reach.
