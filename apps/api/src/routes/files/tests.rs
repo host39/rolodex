@@ -6,6 +6,7 @@ use std::time::Duration;
 use axum::body::{Body, Bytes};
 use axum::http::StatusCode;
 use hyper::body::{Body as HttpBody, Frame};
+use rolodex_contracts::{MAX_BODY, MAX_FILE};
 use rolodex_core::RecordRepository;
 use rolodex_database::operations::migrate;
 use rolodex_database::{DbPool, SqlxRecordRepository};
@@ -171,24 +172,113 @@ impl HttpBody for PausedBody {
     }
 }
 
-async fn hold_upload(
-    device: Device,
-    keys: Keys,
-) -> (oneshot::Sender<()>, JoinHandle<TestResponse>) {
+/// Sends a request that waits before its body.
+async fn hold<Sent>(
+    content: Vec<u8>,
+    send: impl FnOnce(Body) -> Sent,
+) -> (oneshot::Sender<()>, JoinHandle<TestResponse>)
+where
+    Sent: Future<Output = TestResponse> + Send + 'static,
+{
     let (release, wait) = oneshot::channel();
     let (started, ready) = oneshot::channel();
-    let id = Uuid::new_v4();
-    let body = Body::new(PausedBody {
+    let request = tokio::spawn(send(Body::new(PausedBody {
         started: Some(started),
         release: Some(wait),
-        content: Bytes::from(seal_file(&keys, id, b"photo")),
-    });
-    let request = tokio::spawn(async move { device.upload_body(id, &keys, body).await });
+        content: Bytes::from(content),
+    })));
     timeout(Duration::from_secs(10), ready)
         .await
         .expect("reserves capacity before reading")
         .expect("request reached the body");
     (release, request)
+}
+
+async fn hold_upload(
+    device: Device,
+    keys: Keys,
+) -> (oneshot::Sender<()>, JoinHandle<TestResponse>) {
+    let id = Uuid::new_v4();
+    let content = seal_file(&keys, id, b"photo");
+    hold(content, |body| async move {
+        device.upload_body(id, &keys, body).await
+    })
+    .await
+}
+
+#[sqlx::test(migrations = false)]
+#[ignore = "requires Postgres; see the local checks in CLAUDE.md"]
+async fn large_bodies_get_in(db: DbPool) {
+    migrate::prepare(&db, true).await.expect("migrated");
+    let device = Device::sign_up(&app_on(db).await, "ada").await;
+    let keys = device.encrypt().await;
+    let id = Uuid::new_v4();
+    // More than a guard takes that waits for bodies.
+    let large = 3 * 1024 * 1024;
+    let photo = seal_file(&keys, id, &vec![7; large]);
+    let file = device.upload(id, &keys, photo).await;
+    assert_eq!(file.status, StatusCode::NO_CONTENT, "{}", file.text);
+    let body = json!({ "kid": keys.kid().to_string(), "sealed": "A".repeat(large) });
+    let record = json!({ "id": id, "revision": 0, "body": body, "files": [id] });
+    let stored = device.write(&[record]).await;
+    assert_eq!(stored.status, StatusCode::OK, "{}", stored.text);
+
+    let too_large = Body::from(vec![b' '; MAX_BODY + 1]);
+    let refused = device.send("POST", "/api/v1/records", too_large).await;
+    assert_eq!(refused.status, StatusCode::PAYLOAD_TOO_LARGE);
+    let refused = device.upload(id, &keys, vec![0; MAX_FILE + 1]).await;
+    assert_eq!(refused.status, StatusCode::PAYLOAD_TOO_LARGE);
+}
+
+#[sqlx::test(migrations = false)]
+#[ignore = "requires Postgres; see the local checks in CLAUDE.md"]
+async fn a_request_held_open_changes_nothing_after_its_session_ended(db: DbPool) {
+    migrate::prepare(&db, true).await.expect("migrated");
+    let app = app_on(db).await;
+    let lost = Device::sign_up(&app, "ada").await;
+    let keys = lost.encrypt().await;
+    let phone = Device::sign_in(&app, "ada").await;
+
+    let file = Uuid::new_v4();
+    let content = seal_file(&keys, file, b"photo");
+    let (device, key) = (lost.clone(), keys.clone());
+    let upload = hold(content, |body| async move {
+        device.upload_body(file, &key, body).await
+    })
+    .await;
+    let content = json!({ "writes": [write(Uuid::new_v4(), 0, &keys, &[])] });
+    let content = content.to_string().into_bytes();
+    let record = hold(content, |body| async move {
+        lost.send("POST", "/api/v1/records", body).await
+    })
+    .await;
+    let ended = phone
+        .call("POST", "/api/auth/sessions/revoke-others", None)
+        .await;
+    assert!(ended.status.is_success(), "{}", ended.text);
+    for (release, request) in [upload, record] {
+        release.send(()).expect("the body goes on");
+        let refused = request.await.expect("answered");
+        assert_eq!(refused.status, StatusCode::UNAUTHORIZED, "{}", refused.text);
+    }
+    assert!(!exists(&phone, file).await);
+    let records = phone.get("/api/v1/records").await;
+    assert_eq!(records.body["records"], json!([]));
+}
+
+#[sqlx::test(migrations = false)]
+#[ignore = "requires Postgres; see the local checks in CLAUDE.md"]
+async fn a_key_replaced_during_an_upload_stores_nothing(db: DbPool) {
+    migrate::prepare(&db, true).await.expect("migrated");
+    let device = Device::sign_up(&app_on(db).await, "ada").await;
+    let keys = device.encrypt().await;
+    let (release, request) = hold_upload(device.clone(), keys.clone()).await;
+    device.rotate(&keys).await;
+    release.send(()).expect("the body goes on");
+    let refused = request.await.expect("answered");
+    assert_eq!(refused.body["code"], "ENCRYPTION_KEY_REPLACED");
+    let outdated = device.get("/api/v1/outdated").await;
+    assert_eq!(outdated.body["files"], json!([]));
 }
 
 #[sqlx::test(migrations = false)]

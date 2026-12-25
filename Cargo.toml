@@ -22,7 +22,7 @@ rolodex-logger = { path = "packages/logger" }
 rolodex-middleware = { path = "packages/middleware" }
 
 # Sign-in, sessions and encryption, pinned to a commit until its first release.
-rsauth = { git = "https://github.com/atb00ker/rsauth", rev = "d78d451cf807796c44a1da7caabfcf9ea456835b", default-features = false }
+rsauth = { git = "https://github.com/atb00ker/rsauth", rev = "464cad149e5474587b33d5fb9c17f8f2bb41eddb", default-features = false }
 
 # External crates
 async-trait = "0.1.89"

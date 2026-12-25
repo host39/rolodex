@@ -8,7 +8,7 @@ use rolodex_contracts::{
     RecordsQuery, RecordsResponse, Sealed, WriteRequest, WriteResponse,
 };
 use rolodex_core::{Cursor, DomainError, Record, Write};
-use rolodex_middleware::{Caller, HttpError, JsonBody, QueryParams};
+use rolodex_middleware::{Caller, HttpError, JsonBody, QueryParams, Session};
 
 use crate::config::AppState;
 
@@ -47,8 +47,10 @@ async fn list(
 async fn write(
     State(state): State<AppState>,
     caller: Caller,
+    session: Session,
     JsonBody(request): JsonBody<WriteRequest>,
 ) -> Result<Json<WriteResponse>, HttpError> {
+    session.check(&state.auth).await?;
     let kids = request
         .writes
         .iter()

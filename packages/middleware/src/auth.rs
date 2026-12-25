@@ -6,8 +6,9 @@
 //! rsauth types; every other use of rsauth stays in the composition root.
 
 use axum::extract::FromRequestParts;
+use axum::http::header::AUTHORIZATION;
 use axum::http::request::Parts;
-use rsauth::{AuthError, AuthUser};
+use rsauth::{AuthError, AuthUser, RsAuth, bearer};
 use uuid::Uuid;
 
 use crate::error_handler::HttpError;
@@ -30,6 +31,31 @@ impl<S: Send + Sync> FromRequestParts<S> for Caller {
         Ok(Self {
             user_id: user.user_id.as_uuid(),
         })
+    }
+}
+
+/// The token of the caller, for a route that reads a body behind a guard that does not wait for it.
+pub struct Session(String);
+
+impl Session {
+    /// Fails once the session has ended. Call it when the body has arrived, before a change.
+    pub async fn check(&self, auth: &RsAuth) -> Result<(), HttpError> {
+        auth.service().verify(&self.0).await?;
+        Ok(())
+    }
+}
+
+impl<S: Send + Sync> FromRequestParts<S> for Session {
+    type Rejection = HttpError;
+
+    async fn from_request_parts(parts: &mut Parts, _: &S) -> Result<Self, Self::Rejection> {
+        let token = parts
+            .headers
+            .get(AUTHORIZATION)
+            .and_then(|value| value.to_str().ok())
+            .and_then(bearer)
+            .ok_or(AuthError::Unauthorized)?;
+        Ok(Self(token.to_owned()))
     }
 }
 

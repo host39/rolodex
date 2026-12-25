@@ -33,10 +33,13 @@ RSAuth describes [every `AUTH_` setting](https://github.com/atb00ker/rsauth/blob
 
 | Variable | Default | Description |
 | --- | --- | --- |
+| `AUTH_PUBLIC_URL` | none, required | The address that people open and enter in the apps, without a path. It needs `https`, except for this computer (`http://localhost:3000`). A sign-in is made for this address, and nobody can sign in at another one |
 | `AUTH_OPAQUE_SETUP`, `AUTH_ENCRYPTION_KEY` | none | Written by `server secrets`, once. With another setup nobody can sign in with a password anymore |
 | `AUTH_SETUP_TOKEN` | none | Needed for the first account, which becomes the administrator. The sample's value is refused outside `local` |
 | `AUTH_METHODS` | `password` | The web app signs in with a password and needs `password` here |
 | `AUTH_REGISTRATION` | `off` | Who may create further accounts: `off`, `pending` (an administrator approves) or `open` |
 | `AUTH_TRUSTED_PROXIES` | none | The address of the reverse proxy, so that limits for failed sign-ins count each client |
+
+The server does not start with an `AUTH_` setting that does nothing, for example one of a sign-in method that is off.
 
 The key vault (`AUTH_VAULT`) is always on, because every account is encrypted.

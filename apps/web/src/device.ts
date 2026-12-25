@@ -45,7 +45,7 @@ async function transact<Result>(
 }
 
 /** Not under the id of an account, because the server says which one that is. */
-const epochKey = (username: string) => `epoch ${server.get()} ${username}`;
+const keyOf = (what: "epoch" | "device", username: string) => `${what} ${server.get()} ${username}`;
 
 const all = (user: string) => IDBKeyRange.bound([user], [user, []]);
 
@@ -82,6 +82,7 @@ export async function shrink(mime: string, photo: Uint8Array, longest: number) {
 }
 
 export const browser: Host = {
+  server: () => server.get() ?? "",
   async send(method, path, token, kid, body) {
     if (inApp) return send(method, path, token, kid, body);
     const headers = new Headers();
@@ -104,14 +105,19 @@ export const browser: Host = {
   },
   loadMeta: (user) => transact("readonly", (store) => store("accounts").get(user)),
   loadEpoch: (username) =>
-    transact("readonly", (store) => store("accounts").get(epochKey(username))),
+    transact("readonly", (store) => store("accounts").get(keyOf("epoch", username))),
   async saveEpoch(username, epoch) {
-    const key = epochKey(username);
+    const key = keyOf("epoch", username);
     await transact("readwrite", (store) => {
       if (epoch === undefined) store("accounts").delete(key);
       else store("accounts").put(epoch, key);
       return undefined;
     });
+  },
+  loadToken: (username) =>
+    transact("readonly", (store) => store("accounts").get(keyOf("device", username))),
+  async saveToken(username, token) {
+    await transact("readwrite", (store) => store("accounts").put(token, keyOf("device", username)));
   },
   async loadRecords(user) {
     const records = await transact("readonly", (store) => store("records").getAll(all(user)));

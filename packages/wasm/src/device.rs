@@ -10,6 +10,8 @@ use wasm_bindgen::prelude::*;
 const TYPES: &str = r#"
 /** The network, the storage and the pictures of the browser. Everything in it is encrypted. */
 export interface Host {
+  /** The address that `send` sends to, never one that a server told. */
+  server(): string;
   /** Only fails when no answer comes. */
   send(
     method: string,
@@ -22,6 +24,9 @@ export interface Host {
   /** What was kept for a name at this server. `forget` leaves it. */
   loadEpoch(username: string): Promise<number | undefined>;
   saveEpoch(username: string, epoch: number | undefined): Promise<void>;
+  /** Names this device at the next sign-in. Kept like the epoch, also after `forget`. */
+  loadToken(username: string): Promise<string | undefined>;
+  saveToken(username: string, token: string): Promise<void>;
   /** A JSON list. */
   loadRecords(user: string): Promise<string>;
   /** With `anew`, everything that was kept before goes first. */
@@ -44,6 +49,8 @@ extern "C" {
     #[wasm_bindgen(typescript_type = "Host")]
     pub type Host;
 
+    #[wasm_bindgen(method)]
+    fn server(this: &Host) -> String;
     #[wasm_bindgen(method, catch)]
     async fn send(
         this: &Host,
@@ -59,6 +66,10 @@ extern "C" {
     async fn load_epoch(this: &Host, username: &str) -> Result<JsValue, JsValue>;
     #[wasm_bindgen(method, catch, js_name = saveEpoch)]
     async fn save_epoch(this: &Host, username: &str, epoch: Option<f64>) -> Result<(), JsValue>;
+    #[wasm_bindgen(method, catch, js_name = loadToken)]
+    async fn load_token(this: &Host, username: &str) -> Result<JsValue, JsValue>;
+    #[wasm_bindgen(method, catch, js_name = saveToken)]
+    async fn save_token(this: &Host, username: &str, token: &str) -> Result<(), JsValue>;
     #[wasm_bindgen(method, catch, js_name = loadRecords)]
     async fn load_records(this: &Host, user: &str) -> Result<JsValue, JsValue>;
     #[wasm_bindgen(method, catch)]
@@ -133,6 +144,10 @@ fn read<T: DeserializeOwned>(value: &JsValue) -> Result<Option<T>, DeviceError> 
 }
 
 impl Device for Browser {
+    fn server(&self) -> String {
+        self.0.server()
+    }
+
     async fn send(&self, request: Request) -> Result<Answer, DeviceError> {
         let Request {
             method,
@@ -166,6 +181,15 @@ impl Device for Browser {
     async fn save_epoch(&self, username: &str, epoch: Option<i64>) -> Result<(), DeviceError> {
         let epoch = epoch.map(|epoch| epoch as f64);
         self.0.save_epoch(username, epoch).await.map_err(fail)
+    }
+
+    async fn load_token(&self, username: &str) -> Result<Option<String>, DeviceError> {
+        let token = self.0.load_token(username).await.map_err(fail)?;
+        Ok(token.as_string())
+    }
+
+    async fn save_token(&self, username: &str, token: &str) -> Result<(), DeviceError> {
+        self.0.save_token(username, token).await.map_err(fail)
     }
 
     async fn load_records(&self, user_id: Uuid) -> Result<Vec<RecordState>, DeviceError> {

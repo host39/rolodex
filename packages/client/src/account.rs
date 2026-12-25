@@ -2,13 +2,14 @@
 
 use rolodex_contracts::DetailsResponse;
 use rsauth::base64url::{decode, encode};
-use rsauth::opaque::{Login, Registration};
+use rsauth::bind_to_server;
+use rsauth::opaque::{LoggedIn, Login, Registration};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use uuid::Uuid;
 
-use crate::device::{Device, Method};
+use crate::device::{Device, Meta, Method};
 use crate::error::{ClientError, Outcome};
 use crate::state::{Client, State, read, to_json};
 
@@ -51,6 +52,8 @@ pub struct Session {
 struct SignedIn {
     token: String,
     user: User,
+    /// Names this device at the next sign-in.
+    device: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -111,28 +114,44 @@ impl<D: Device> Client<D> {
         Ok(read::<DetailsResponse<T>>(&answer.body)?.data)
     }
 
+    /// Proves the password to the server that the requests go to, and to no other one.
+    fn bind(&self, proof: &LoggedIn) -> String {
+        bind_to_server(&self.device.server(), &encode(&proof.session_key))
+    }
+
     /// Takes a second or more, because the password is stretched on the device.
     pub(crate) async fn prove(&self, username: &str, password: &str) -> Outcome<Session> {
         let (login, request) = Login::start(password)?;
+        let name = to_name(username);
         let started: LoginStarted = self
             .post(
                 "/api/auth/opaque/login/start",
                 false,
-                &json!({ "username": username, "credentialRequest": encode(&request) }),
+                &json!({
+                    "username": username,
+                    "credentialRequest": encode(&request),
+                    "device": self.device.load_token(&name).await?,
+                }),
             )
             .await?;
         let proof = login.finish(password, &message(&started.credential_response)?)?;
-        let signed_in = self
+        let mut signed_in: SignedIn = self
             .post(
                 "/api/auth/opaque/login/finish",
                 false,
                 &json!({
                     "login": started.login,
                     "credentialFinalization": encode(&proof.finalization),
+                    "serverProof": self.bind(&proof),
                 }),
             )
             .await?;
-        to_session(username, signed_in, &proof.export_key)
+        let token = signed_in.device.take();
+        let session = to_session(username, signed_in, &proof.export_key)?;
+        if let Some(token) = token {
+            self.device.save_token(&name, &token).await?;
+        }
+        Ok(session)
     }
 
     pub async fn sign_in(&self, username: &str, password: &str) -> Outcome<Session> {
@@ -219,6 +238,7 @@ impl<D: Device> Client<D> {
     /// Changes the password. Other devices are signed out, and the new password unlocks if the old
     /// one did.
     pub async fn change_password(&self, current: &str, new: &str) -> Outcome<()> {
+        let name = to_name(&self.state.borrow().session()?.username);
         let (login, credential) = Login::start(current)?;
         let (registration, request) = Registration::start(new)?;
         let started: ChangeStarted = self
@@ -228,6 +248,7 @@ impl<D: Device> Client<D> {
                 &json!({
                     "credentialRequest": encode(&credential),
                     "registrationRequest": encode(&request),
+                    "device": self.device.load_token(&name).await?,
                 }),
             )
             .await?;
@@ -236,6 +257,7 @@ impl<D: Device> Client<D> {
         let body = json!({
             "change": started.change,
             "credentialFinalization": encode(&proof.finalization),
+            "serverProof": self.bind(&proof),
             "registrationRecord": encode(&registered.upload),
         });
         self.write(Method::Post, "/api/auth/opaque/password/finish", &body)
@@ -268,7 +290,20 @@ impl<D: Device> Client<D> {
     /// person who knows why, for example because the account was made again.
     pub async fn forget_epoch(&self, username: &str) -> Outcome<()> {
         self.device.save_epoch(&to_name(username), None).await?;
-        self.state.borrow_mut().epoch = 0;
+        let user_id = {
+            let mut state = self.state.borrow_mut();
+            state.epoch = 0;
+            state.header = None;
+            state.session()?.user_id
+        };
+        if let Some(meta) = self.device.load_meta(user_id).await? {
+            let meta = Meta {
+                epoch: 0,
+                header: None,
+                ..meta
+            };
+            self.device.save(user_id, &meta, &[], false).await?;
+        }
         Ok(())
     }
 
@@ -297,7 +332,7 @@ pub(crate) fn to_name(username: &str) -> String {
 /// server cannot answer with another one.
 fn to_session(
     username: &str,
-    SignedIn { token, user }: SignedIn,
+    SignedIn { token, user, .. }: SignedIn,
     export_key: &[u8],
 ) -> Outcome<Session> {
     if to_name(&user.username) != to_name(username) {

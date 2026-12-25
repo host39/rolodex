@@ -3,7 +3,7 @@ import { startPwa } from "@web/pwa/release";
 import "@fontsource-variable/inter";
 import "@fontsource-variable/outfit";
 import "@web/styles/index.css";
-import { account, codeOf, keys, LOCKED, SIGNED_OUT } from "@web/api";
+import { account, codeOf, keys, LOCKED, SIGNED_OUT, UNTRUSTED } from "@web/api";
 import { assistant } from "@web/assistant";
 import { AppLoading } from "@web/components/AppLoading";
 import { ChooseServer, Enroll, SignIn } from "@web/pages/SignIn";
@@ -66,17 +66,25 @@ function useSync() {
 
 function Unlocked({
   lock,
+  leave,
   signOut,
   preferences,
   set,
 }: {
   lock: () => Promise<void>;
+  leave: (notice: string) => void;
   signOut: () => Promise<void>;
   preferences: ReturnType<typeof usePreferences>[0];
   set: ReturnType<typeof usePreferences>[1];
 }) {
   useIdleLock(preferences.lockAfter, lock);
   useSync();
+  useEffect(() => {
+    // Signing in again asks the person whether to go on.
+    const distrust = (event: Event) => leave((event as CustomEvent<string>).detail);
+    window.addEventListener(UNTRUSTED, distrust);
+    return () => window.removeEventListener(UNTRUSTED, distrust);
+  }, [leave]);
   return <Workspace {...{ preferences, set, lock, signOut }} />;
 }
 
@@ -143,7 +151,9 @@ function App() {
       else if (await account.isSignedIn()) await signedIn();
       else await greet();
     } catch (reason) {
-      if (codeOf(reason) !== "SIGNED_OUT") setStage({ name: "failed", failure: message(reason) });
+      if (codeOf(reason) === "UNTRUSTED") await greet(message(reason));
+      else if (codeOf(reason) !== "SIGNED_OUT")
+        setStage({ name: "failed", failure: message(reason) });
     }
   }, [greet, signedIn]);
   const lock = useCallback(async () => {
@@ -161,6 +171,17 @@ function App() {
     await greet();
   }, [greet]);
 
+  /** Goes to the sign-in without the server. The encrypted copy stays. */
+  const leave = useCallback(
+    (notice: string) => {
+      keys.lock();
+      assistant.clear();
+      phonebook.clear();
+      greet(notice);
+    },
+    [greet]
+  );
+
   // biome-ignore lint/correctness/useExhaustiveDependencies: each page has a background
   useEffect(paintBars, [stage.name]);
   useEffect(() => {
@@ -168,19 +189,14 @@ function App() {
   }, [start]);
   useEffect(() => {
     const ask = () => setStage((stage) => (stage.name === "unlocked" ? { name: "locked" } : stage));
-    const signedOut = () => {
-      keys.lock();
-      assistant.clear();
-      phonebook.clear();
-      greet("Your Session Has Ended. Sign In Again.");
-    };
+    const signedOut = () => leave("Your Session Has Ended. Sign In Again.");
     window.addEventListener(LOCKED, ask);
     window.addEventListener(SIGNED_OUT, signedOut);
     return () => {
       window.removeEventListener(LOCKED, ask);
       window.removeEventListener(SIGNED_OUT, signedOut);
     };
-  }, [greet]);
+  }, [leave]);
 
   switch (stage.name) {
     case "loading":
@@ -224,7 +240,7 @@ function App() {
         />
       );
     case "unlocked":
-      return <Unlocked {...{ preferences, set, lock, signOut }} />;
+      return <Unlocked {...{ preferences, set, lock, leave, signOut }} />;
   }
 }
 

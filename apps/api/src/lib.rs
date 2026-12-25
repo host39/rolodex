@@ -55,6 +55,7 @@ pub fn create_app(dependencies: AppDependencies) -> Result<Router, BoxError> {
         config: Arc::new(config),
         db,
         encryption: Encryption::new(&auth)?,
+        auth: auth.clone(),
         records: Arc::new(RecordService::new(records, limits)),
         uploads: Arc::new(UploadSlots::default()),
     };
