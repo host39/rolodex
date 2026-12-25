@@ -21,7 +21,7 @@ export default defineConfig({
   metadata: { setupToken },
   webServer: {
     command: "bash ../../scripts/test-server.sh",
-    env: { PORT: String(port), AUTH_SETUP_TOKEN: setupToken },
+    env: { PORT: String(port), AUTH_PUBLIC_URL: url, AUTH_SETUP_TOKEN: setupToken },
     url: `${url}/ready`,
     timeout: 600_000,
     stdout: "pipe",

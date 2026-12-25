@@ -12,10 +12,10 @@ use http_body_util::BodyExt;
 use rolodex_core::{Environment, LogLevel};
 use rolodex_database::{DbConfig, DbPool, DbSsl, SqlxRecordRepository};
 use rsauth::base64url::{decode, encode};
-use rsauth::opaque::{Login, Registration};
+use rsauth::opaque::{Login, Registration, Server, generate_setup};
 use rsauth::testing::Fakes;
 use rsauth::vault::{Header, Keys, OsRandom, RecoveryKey, new_id};
-use rsauth::{AuthConfig, RsAuth};
+use rsauth::{AuthConfig, RsAuth, bind_to_server};
 use serde_json::{Value, json};
 use tower::ServiceExt;
 use uuid::Uuid;
@@ -24,6 +24,8 @@ use crate::config::AppConfig;
 use crate::helpers::secrets::create_secrets;
 use crate::{AppDependencies, create_app};
 
+/// Where the devices reach the server.
+pub const SERVER: &str = "https://rolodex.example.com";
 pub const SETUP_TOKEN: &str = "a-long-enough-setup-token";
 pub const PASSWORD: &str = "correct horse battery";
 
@@ -58,13 +60,14 @@ pub async fn app() -> Router {
 
 pub async fn app_with(config: AppConfig) -> Router {
     let settings = AuthConfig::builder()
+        .public_url(SERVER)
         .setup_token(SETUP_TOKEN)
-        .opaque_setup(Fakes::SETUP)
+        .opaque_setup(generate_setup())
         .vault(true)
         .build()
         .expect("valid auth config");
     let auth = RsAuth::builder()
-        .ports(Fakes::new().ports())
+        .ports(Fakes::new().ports().opaque(Arc::new(Server::new())))
         .config(settings)
         .build()
         .await
@@ -85,6 +88,7 @@ pub async fn app_on_with(db: DbPool, config: AppConfig) -> Router {
         .filter_map(|line| line.split_once('='))
         .map(|(name, value)| (name.to_owned(), value.to_owned()))
         .collect();
+    variables.insert("AUTH_PUBLIC_URL".to_owned(), SERVER.to_owned());
     variables.insert("AUTH_SETUP_TOKEN".to_owned(), SETUP_TOKEN.to_owned());
     variables.insert("AUTH_REGISTRATION".to_owned(), "open".to_owned());
     variables.insert("AUTH_VAULT".to_owned(), "true".to_owned());
@@ -201,6 +205,7 @@ impl Device {
             &json!({
                 "login": started["login"],
                 "credentialFinalization": encode(&finished.finalization),
+                "serverProof": bind_to_server(SERVER, &encode(&finished.session_key)),
             }),
         )
         .await;
@@ -221,12 +226,17 @@ impl Device {
     }
 
     pub async fn call(&self, method: &str, uri: &str, body: Option<&Value>) -> TestResponse {
+        let body = body.map_or_else(Body::empty, |body| Body::from(body.to_string()));
+        self.send(method, uri, body).await
+    }
+
+    pub async fn send(&self, method: &str, uri: &str, body: Body) -> TestResponse {
         let request = Request::builder()
             .method(method)
             .uri(uri)
             .header("authorization", format!("Bearer {}", self.token))
             .header("content-type", "application/json")
-            .body(body.map_or_else(Body::empty, |body| Body::from(body.to_string())))
+            .body(body)
             .expect("request");
         send(self.app.clone(), request).await
     }
@@ -269,7 +279,7 @@ impl Device {
             )
             .expect("wrapped");
         let (rotation, _) = keys
-            .rotate(&mut OsRandom, old, &header, vec![slot], None)
+            .rotate(&mut OsRandom, old, &header, vec![slot], None, None)
             .expect("sealed");
         let rotation = serde_json::to_value(rotation).expect("json");
         let rotated = self
@@ -304,8 +314,6 @@ impl Device {
 
 /// A file as a device sends it.
 pub fn seal_file(keys: &Keys, id: Uuid, content: &[u8]) -> Vec<u8> {
-    let mut sealer = keys.file_sealer(&mut OsRandom, "rolodex/file/v1", &id.to_string());
-    let mut sealed = sealer.header().to_vec();
-    sealed.extend(sealer.seal(content, true).expect("one chunk"));
-    sealed
+    keys.seal_file(&mut OsRandom, "rolodex/file/v1", &id.to_string(), content)
+        .expect("sealed")
 }

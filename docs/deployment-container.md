@@ -11,7 +11,7 @@ cd deploy
 cp .env.sample .env
 ```
 
-Fill in `DB_PASSWORD` and `AUTH_SETUP_TOKEN` in `.env`. `openssl rand -hex 24` makes good ones. Then build the server, let it add its secrets, and start it.
+Fill in `DB_PASSWORD`, `AUTH_SETUP_TOKEN` and `AUTH_PUBLIC_URL` in `.env`. `openssl rand -hex 24` makes a good password and token. Then build the server, let it add its secrets, and start it.
 
 ```bash
 docker compose build
@@ -33,6 +33,7 @@ rolodex.example.com {
 ```
 
 - Give Rolodex a host name of its own. Security keys and passkeys belong to that name and do not work with an IP address.
+- Set `AUTH_PUBLIC_URL` in `.env` to this address, such as `https://rolodex.example.com`. A sign-in is made for one address, so a dishonest server cannot pass yours on, and nobody can sign in at another one. Enter the same address in the apps.
 - Set `AUTH_TRUSTED_PROXIES` in `.env` to the address that the proxy has inside the network of the containers, usually its gateway (`docker network inspect rolodex_default`). Without it all clients share one limit for failed sign-ins.
 - A proxy with a limit for bodies has to allow 26 MB.
 

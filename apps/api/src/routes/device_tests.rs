@@ -11,18 +11,19 @@ use http_body_util::BodyExt;
 use jiff::civil::{Date, date};
 use jiff::{Timestamp, ToSpan};
 use rolodex_client::{
-    Access, Answer, Client, ClientError, Device, DeviceError, Meta, Request, Secret,
+    Access, Answer, Client, ClientError, Device, DeviceError, Meta, Method, Request, Secret,
     create_recovery_key,
 };
 use rolodex_contracts::{KEY_HEADER, RecordState, RecordWrite};
 use rolodex_database::DbPool;
 use rolodex_database::operations::migrate;
 use rolodex_domain::{Changes, Filters, Selection};
+use rsauth::vault::Keys;
 use serde_json::{Value, json};
 use tower::ServiceExt;
 use uuid::Uuid;
 
-use crate::helpers::testing::{PASSWORD, SETUP_TOKEN, app_on};
+use crate::helpers::testing::{PASSWORD, SERVER, SETUP_TOKEN, app_on};
 
 const TODAY: Date = date(2025, 12, 22);
 const NEW_PASSWORD: &str = "another long password";
@@ -35,8 +36,11 @@ type KeptFile = (String, Vec<u8>);
 #[derive(Clone)]
 struct Machine {
     app: Router,
+    /// The address that the person entered.
+    server: Rc<Cell<&'static str>>,
     meta: Rc<RefCell<Option<Meta>>>,
     epochs: Rc<RefCell<BTreeMap<String, i64>>>,
+    tokens: Rc<RefCell<BTreeMap<String, String>>>,
     records: Rc<RefCell<BTreeMap<Uuid, RecordState>>>,
     waiting: Rc<RefCell<BTreeMap<Uuid, RecordWrite>>>,
     files: Rc<RefCell<BTreeMap<Uuid, KeptFile>>>,
@@ -53,8 +57,10 @@ impl Machine {
     fn new(app: &Router) -> Self {
         Self {
             app: app.clone(),
+            server: Rc::new(Cell::new(SERVER)),
             meta: Rc::default(),
             epochs: Rc::default(),
+            tokens: Rc::default(),
             records: Rc::default(),
             waiting: Rc::default(),
             files: Rc::default(),
@@ -99,6 +105,10 @@ fn contains(bytes: &[u8], text: &str) -> bool {
 }
 
 impl Device for Machine {
+    fn server(&self) -> String {
+        self.server.get().to_owned()
+    }
+
     async fn send(&self, request: Request) -> Result<Answer, DeviceError> {
         let is_lost = self.pass()?;
         let changes_vault = request.path.ends_with("/vault/rotate")
@@ -153,6 +163,16 @@ impl Device for Machine {
             Some(epoch) => epochs.insert(username.to_owned(), epoch),
             None => epochs.remove(username),
         };
+        Ok(())
+    }
+
+    async fn load_token(&self, username: &str) -> Result<Option<String>, DeviceError> {
+        Ok(self.tokens.borrow().get(username).cloned())
+    }
+
+    async fn save_token(&self, username: &str, token: &str) -> Result<(), DeviceError> {
+        let mut tokens = self.tokens.borrow_mut();
+        tokens.insert(username.to_owned(), token.to_owned());
         Ok(())
     }
 
@@ -1077,4 +1097,110 @@ async fn a_change_of_the_key_that_only_seems_stored_is_noticed(db: DbPool) {
     other.sign_in("Ada", PASSWORD).await.expect("signed in");
     let refused = other.unlock_with_session().await;
     assert_eq!(refused.expect_err("refused").code(), "UNTRUSTED");
+}
+
+#[sqlx::test(migrations = false)]
+#[ignore = "requires Postgres; see the local checks in CLAUDE.md"]
+async fn a_sign_in_is_worth_nothing_at_another_server(db: DbPool) {
+    migrate::prepare(&db, true).await.expect("migrated");
+    let app = app_on(db).await;
+    let (machine, client, _) = start(&app).await;
+    // A dishonest server passes on what this device sends to it.
+    machine.server.set("https://rolodex.example.net");
+    let refused = client.sign_in("ada", PASSWORD).await.err();
+    assert_eq!(refused.expect("refused").code(), "INVALID_CREDENTIALS");
+    let refused = client.change_password(PASSWORD, NEW_PASSWORD).await;
+    assert!(refused.is_err());
+    machine.server.set(SERVER);
+    client.sign_in("ada", PASSWORD).await.expect("signed in");
+}
+
+#[sqlx::test(migrations = false)]
+#[ignore = "requires Postgres; see the local checks in CLAUDE.md"]
+async fn strangers_who_guess_do_not_lock_out_a_known_device(db: DbPool) {
+    migrate::prepare(&db, true).await.expect("migrated");
+    let app = app_on(db).await;
+    let (machine, phone, _) = start(&app).await;
+    phone.sign_in("Ada", PASSWORD).await.expect("signed in");
+    let token = machine.tokens.borrow().get("ada").cloned();
+    assert!(token.is_some());
+    phone.sign_out().await.expect("signed out");
+
+    let stranger = Machine::new(&app).client();
+    for _ in 0..5 {
+        let refused = stranger.sign_in("ada", NEW_PASSWORD).await.err();
+        assert_eq!(refused.expect("refused").code(), "INVALID_CREDENTIALS");
+    }
+    let locked = stranger.sign_in("ada", PASSWORD).await.err();
+    assert_eq!(locked.expect("locked").code(), "ACCOUNT_LOCKED");
+    phone.sign_in(" ADA ", PASSWORD).await.expect("signed in");
+    let changed = phone.change_password(PASSWORD, NEW_PASSWORD).await;
+    changed.expect("changed");
+    phone.sign_in("ada", NEW_PASSWORD).await.expect("signed in");
+    assert_eq!(machine.tokens.borrow().get("ada").cloned(), token);
+}
+
+#[sqlx::test(migrations = false)]
+#[ignore = "requires Postgres; see the local checks in CLAUDE.md"]
+async fn a_signed_end_of_the_key_is_not_believed(db: DbPool) {
+    migrate::prepare(&db, true).await.expect("migrated");
+    let app = app_on(db.clone()).await;
+    let (machine, phone, _) = start(&app).await;
+    add(&phone, "Grace").await;
+    back_up(&db).await;
+    let exported = phone.export_keys().expect("unlocked");
+    let keys = Keys::import(&exported).expect("a key");
+    let header = machine.meta.borrow().clone().and_then(|meta| meta.header);
+    let end = keys.disable(&header.expect("a vault"), None);
+    let end = end.expect("signed");
+
+    // Whoever found a lost device ends the key, and the server shows the statement.
+    let session = phone.session().expect("signed in");
+    let path = "/api/auth/vault/disable";
+    let request = Request {
+        method: Method::Post,
+        path: path.to_owned(),
+        token: Some(session.token),
+        kid: None,
+        body: serde_json::to_vec(&end).expect("json"),
+    };
+    let ended = machine.send(request).await.expect("an answer");
+    assert_eq!(ended.status, 204);
+    assert_eq!(count(&db, "auth.vaults").await, 0);
+
+    machine.breaks.set(OFFLINE);
+    add(&phone, "Ada").await;
+    machine.breaks.set(None);
+    let before = dump(&db).await;
+    for _ in 0..2 {
+        let refused = phone.sync().await.expect_err("refused");
+        assert_eq!(refused.code(), "UNTRUSTED");
+    }
+    assert_eq!(dump(&db).await, before, "nothing was sent");
+    assert_eq!(phone.export_keys(), Ok(exported), "the key stays");
+
+    // It goes on once the server has the key again.
+    let restored = "INSERT INTO auth.vaults SELECT * FROM old_vaults;
+         INSERT INTO auth.vault_slots SELECT * FROM old_slots";
+    let restored = sqlx::raw_sql(restored).execute(&db).await;
+    restored.expect("restored");
+    phone.sync().await.expect("sent");
+    assert_eq!(names(&phone), ["Ada", "Grace"]);
+    assert_eq!(count(&db, "records").await, 2);
+
+    // Only the person starts over.
+    let gone = sqlx::raw_sql("DELETE FROM auth.vaults").execute(&db).await;
+    gone.expect("deleted");
+    phone.sign_in("ada", PASSWORD).await.expect("signed in");
+    let refused = phone.unlock_with_session().await;
+    assert_eq!(refused.expect_err("refused").code(), "UNTRUSTED");
+    phone.forget_epoch("ada").await.expect("forgotten");
+    for _ in 0..2 {
+        assert_eq!(phone.check().await, Ok(Access::New), "asks once");
+    }
+    let next = create_recovery_key();
+    phone.create_key(&next, true, None).await.expect("a key");
+    add(&phone, "Linus").await;
+    phone.sync().await.expect("synced");
+    assert_eq!(names(&phone), ["Linus"]);
 }

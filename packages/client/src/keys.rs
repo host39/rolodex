@@ -164,9 +164,16 @@ impl<D: Device> Client<D> {
             false => Vec::new(),
         };
         let mut state = self.state.borrow_mut();
-        let standing = standing(held.as_ref(), state.epoch, header.as_ref(), &retired)?;
+        let standing = standing(held.as_ref(), state.epoch, header.as_ref(), &retired, false)?;
         let access = match standing {
             Standing::Off => Access::New,
+            // Whoever has the key can sign its end, but nobody does that with Rolodex.
+            Standing::Ended => {
+                return Err(refuse(
+                    "UNTRUSTED",
+                    "The Server Says That the Encryption of This Account Ended. Rolodex Never Ends It.",
+                ));
+            }
             Standing::Locked => {
                 state.lock();
                 Access::Locked
@@ -458,7 +465,7 @@ impl<D: Device> Client<D> {
         if find_password(&header).is_some() {
             slots.push(wrap_password(&keys, None, &session)?);
         }
-        let (request, next) = keys.rotate(&mut OsRandom, &old, &header, slots, Some(seen))?;
+        let (request, next) = keys.rotate(&mut OsRandom, &old, &header, slots, Some(seen), None)?;
         if let Err(error) = self
             .write(Method::Post, "/api/auth/vault/rotate", &request)
             .await

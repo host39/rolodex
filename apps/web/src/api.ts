@@ -29,6 +29,8 @@ import load, { createRecoveryKey, Rolodex, SecurityKey } from "#wasm/rolodex.js"
 export const LOCKED = "rolodex:locked";
 /** Fired when the server no longer accepts the session. */
 export const SIGNED_OUT = "rolodex:signed-out";
+/** Fired when the server says something about the key that cannot be true. `detail` says what. */
+export const UNTRUSTED = "rolodex:untrusted";
 /** Fired when another device changed contacts. */
 export const CHANGED = "rolodex:changed";
 export const COMING_UP_DAYS = 90;
@@ -53,6 +55,8 @@ async function run<Result>(step: (client: Rolodex) => Result | Promise<Result>):
     const code = codeOf(reason);
     if (code === "LOCKED") window.dispatchEvent(new Event(LOCKED));
     if (code === "SIGNED_OUT") window.dispatchEvent(new Event(SIGNED_OUT));
+    if (code === "UNTRUSTED")
+      window.dispatchEvent(new CustomEvent(UNTRUSTED, { detail: (reason as Error).message }));
     throw reason;
   } finally {
     // A reload keeps this tab signed in. The key is never stored. An app has its secret store.

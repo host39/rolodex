@@ -50,7 +50,7 @@ test("the app signs in, works offline, opens with the screen lock and forgets", 
     let app = await open();
     await expect(app.getByRole("heading", { name: "Connect to Your Server" })).toBeVisible();
     shot("server");
-    await app.getByLabel("Address").fill(`http://127.0.0.1:${port}`);
+    await app.getByLabel("Address").fill(baseURL ?? "");
     await press(app, "Continue");
     await app.getByLabel("Username").fill(username);
     await app.getByLabel("Password").fill(PASSWORD);
@@ -139,8 +139,12 @@ test("the app signs in, works offline, opens with the screen lock and forgets", 
       });
       return (await Promise.all(entries)).flat();
     });
-    // Only the version of the key stays, so that no server can bring back an earlier key.
-    expect(left).toEqual([[expect.stringMatching(/^epoch /), expect.any(Number)]]);
+    // The version of the key stays, so that no server can bring back an earlier key, and the token
+    // of the device, so that strangers who guess the password do not lock it out.
+    expect(left).toEqual([
+      [expect.stringMatching(/^device /), expect.any(String)],
+      [expect.stringMatching(/^epoch /), expect.any(Number)],
+    ]);
   } catch (reason) {
     shot("failure");
     throw reason;

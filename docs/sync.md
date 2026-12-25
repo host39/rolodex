@@ -10,7 +10,7 @@ Contacts, saved views, photos and files are encrypted on the device before they 
 | --- | --- |
 | Memory of an unlocked device | The key and the open contacts |
 | Secret store of the system, only for an installed app | The key and the session. [Android](../apps/apk/README.md#what-stays-on-the-phone) asks for a fingerprint or the screen lock each time, [Linux](../apps/dca/README.md#what-stays-on-the-computer) forgets the key when Rolodex locks |
-| Storage of the device | Encrypted contacts and views, small copies of photos, their ids, revisions and sizes, and the user name. After signing out, only which key the account had |
+| Storage of the device | Encrypted contacts and views, small copies of photos, their ids, revisions and sizes, and the user name. After signing out, only which key the account had and a token that names the device at the next sign-in |
 | The phone's own contacts | Name, numbers and one photo of the people with Phone Sync on, for [caller names](../apps/apk/README.md#caller-names) |
 | An assistant, and the company behind it | The fields and contacts that the person chose in the [Linux app](../apps/dca/README.md#assistant). Never notes, relationships, photos or files |
 | Server | Encrypted contacts, views and files, their ids, revisions, sizes and times, which files belong to which contact, and the account: user name, sessions, and the key locked by each way to unlock |
@@ -21,7 +21,9 @@ A device does not believe everything that the server says.
 
 | The server | The device |
 | --- | --- |
-| Has an older key for the account than before, or none | Stops, also after signing out and in again. It remembers this by the name that the person types. The person can go on when they know why, for example after the account was made again |
+| Has an older key for the account than before, or none | Stops, also after signing out and in again. It remembers this by the name that the person types. It sends nothing, and signing in again asks the person. They can go on when they know why, for example after the account was made again |
+| Shows a signed statement that the key ended | Stops in the same way. Whoever has the key can sign that, but Rolodex never does |
+| Passes a sign-in on to the person's real server | Signs in for the address that it sends requests to, so the real server refuses |
 | Says that it stored a new key or a changed way to unlock, and did not | Stops in the same way |
 | Has an older copy of a contact | Keeps its own and sends it again. Every edit is numbered inside the encryption |
 | Has something that a replaced key encrypted, after everything got the new key | Does not open it |
@@ -41,6 +43,8 @@ A new account makes its key before it can store anything. The key can be unlocke
 
 Replacing the key encrypts everything again and locks every other device until it is unlocked again. Ending a session signs a device out, but a device that was unlocked may have kept what it saw. Replace the key when one is lost.
 
+A device that signed in before keeps a token for its server and user name, also after signing out. Strangers who guess the password then lock out themselves, but not this device. The token opens nothing.
+
 An administrator can approve, reset or delete an account. After a reset of the password, the contacts need one of the other ways to unlock.
 
 ## Records
@@ -53,7 +57,7 @@ An administrator can approve, reset or delete an account. After a reset of the p
 | `GET /api/v1/files/{id}` | The encrypted file |
 | `GET /api/v1/outdated?after=` | Some of what an earlier key encrypted, for a device to encrypt again |
 
-Every request needs a session. An account only ever reaches its own records, and another id answers `404`. Signing in, sessions, keys and people are the routes of RSAuth under `/api/auth` and `/api/admin`.
+Every request needs a session. A write looks at the session and the key again once its body has arrived, so a device that was signed out meanwhile stores nothing. An account only ever reaches its own records, and another id answers `404`. Signing in, sessions, keys and people are the routes of RSAuth under `/api/auth` and `/api/admin`.
 
 These answers have a meaning for a device.
 

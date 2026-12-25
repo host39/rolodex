@@ -7,7 +7,7 @@ use axum::http::{HeaderMap, HeaderName, StatusCode, header};
 use axum::routing::get;
 use rolodex_contracts::{KEY_HEADER, MAX_FILE};
 use rolodex_core::{DomainError, StoredFile};
-use rolodex_middleware::{Caller, HttpError, PathParams};
+use rolodex_middleware::{Caller, HttpError, PathParams, Session};
 use uuid::Uuid;
 
 use crate::config::AppState;
@@ -20,6 +20,7 @@ pub fn router() -> Router<AppState> {
 async fn upload(
     State(state): State<AppState>,
     caller: Caller,
+    session: Session,
     PathParams(id): PathParams<Uuid>,
     headers: HeaderMap,
     body: Body,
@@ -29,10 +30,6 @@ async fn upload(
         .and_then(|value| value.to_str().ok())
         .ok_or_else(|| DomainError::validation("Name the key.").with_field(KEY_HEADER))?
         .to_owned();
-    state
-        .encryption
-        .admit(caller.user_id, [kid.as_str()])
-        .await?;
     // Reserve capacity before buffering the body, and hold it while storing the file.
     let _slot = state.uploads.reserve(caller.user_id).ok_or_else(|| {
         HttpError::status(
@@ -51,6 +48,11 @@ async fn upload(
             )
         })?
         .to_vec();
+    session.check(&state.auth).await?;
+    state
+        .encryption
+        .admit(caller.user_id, [kid.as_str()])
+        .await?;
     let file = StoredFile { kid, content };
     state.records.save_file(caller.user_id, id, &file).await?;
     tracing::info!(user_id = %caller.user_id, bytes = file.content.len(), "api.files.stored");

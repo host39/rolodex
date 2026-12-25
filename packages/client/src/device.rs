@@ -12,6 +12,10 @@ use uuid::Uuid;
     reason = "a browser runs all of it on one thread, so nothing has to be sent to another"
 )]
 pub trait Device {
+    /// Where [`Device::send`] sends requests to, for example `https://rolodex.example.com`. A
+    /// sign-in is made for this address, so it never comes from an answer of the server.
+    fn server(&self) -> String;
+
     /// Sends a request to the server. Any status is an answer. Only a request that got none fails.
     async fn send(&self, request: Request) -> Result<Answer, DeviceError>;
 
@@ -25,6 +29,13 @@ pub trait Device {
 
     /// `None` forgets it.
     async fn save_epoch(&self, username: &str, epoch: Option<i64>) -> Result<(), DeviceError>;
+
+    /// The token that [`Device::save_token`] kept last for this server and name.
+    async fn load_token(&self, username: &str) -> Result<Option<String>, DeviceError>;
+
+    /// Keeps the token that names this device at the next sign-in, also after signing out.
+    /// Strangers who guess the password then lock out themselves, but not this device.
+    async fn save_token(&self, username: &str, token: &str) -> Result<(), DeviceError>;
 
     /// The records that it kept, still encrypted.
     async fn load_records(&self, user_id: Uuid) -> Result<Vec<RecordState>, DeviceError>;
