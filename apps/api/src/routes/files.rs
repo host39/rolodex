@@ -33,8 +33,14 @@ async fn upload(
         .encryption
         .admit(caller.user_id, [kid.as_str()])
         .await?;
-    // Files stay in memory while they are stored, so only a few of them come in at once.
-    let _turn = state.uploads.acquire().await;
+    // Reserve capacity before buffering the body, and hold it while storing the file.
+    let _slot = state.uploads.reserve(caller.user_id).ok_or_else(|| {
+        HttpError::status(
+            StatusCode::TOO_MANY_REQUESTS,
+            "Uploads are busy. Try again after an active upload finishes.",
+            "UPLOAD_BUSY",
+        )
+    })?;
     let content = to_bytes(body, MAX_FILE)
         .await
         .map_err(|_| {

@@ -289,10 +289,14 @@ impl Device {
     }
 
     pub async fn upload(&self, id: Uuid, keys: &Keys, content: Vec<u8>) -> TestResponse {
+        self.upload_body(id, keys, Body::from(content)).await
+    }
+
+    pub async fn upload_body(&self, id: Uuid, keys: &Keys, body: Body) -> TestResponse {
         let request = Request::put(format!("/api/v1/files/{id}"))
             .header("authorization", format!("Bearer {}", self.token))
             .header("x-key-id", keys.kid().to_string())
-            .body(Body::from(content))
+            .body(body)
             .expect("request");
         send(self.app.clone(), request).await
     }

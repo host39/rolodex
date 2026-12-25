@@ -88,6 +88,10 @@ Another device may have changed the same contact in the meantime. If both sides 
 | Storage of an account | `ACCOUNT_STORAGE_MB`, 2048 by default |
 | Upload that no contact names | Deleted after a day |
 
+The server accepts up to two concurrent uploads per account and eight across all accounts.
+An upload that cannot reserve capacity gets `429` with `UPLOAD_BUSY`. Retry after an active upload
+finishes.
+
 A deleted contact leaves its id and revision on the server, so that other devices hear of it.
 
 ## Speed
