@@ -64,7 +64,7 @@ The test uses the real window on a small desktop of its own, next to a browser, 
 
 ```sh
 make wasm && pnpm --filter @rolodex/web build
-cargo build --manifest-path packages/native/Cargo.toml -p rolodex-dap --features custom-protocol
+cargo build --manifest-path packages/native/Cargo.toml -p rolodex-dca --features custom-protocol
 bash scripts/linux-desktop.sh pnpm --filter @rolodex/web test:linux
 bash scripts/linux-desktop.sh cargo test --manifest-path packages/native/Cargo.toml -p rolodex-native -- --ignored
 ```
