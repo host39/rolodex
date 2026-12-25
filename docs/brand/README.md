@@ -1,16 +1,15 @@
 # Rolodex Brand Guide
 
-Rolodex is contact management you own, self-hosted. Its kit builds on the Host39 org kit (`host39/.github`, `docs/brand/`): same Ink, Paper, Ember, Sage and Mist, same Outfit and Inter, plus one accent of its own, **Index Blue**.
+Rolodex is contact management you own, self-hosted. Its kit builds on the Host39 org kit (`host39/.github`, `docs/brand/`): same Ink, Paper, Ember, Sage and Mist, same Outfit and Inter, plus two colours of its own, **Cobalt** and **Index Gold**.
 
 ## Logo
 
-The mark is a contact card standing in front of a second card that leans back, the way cards sit in a rotary file. The two notches at the bottom of the front card are the ones that clip a card onto a Rolodex wheel; the person and two lines say "contact" at a glance. It sits on an Ink rounded square, like the Host39 Badge.
+The mark is a contact card standing in front of a second card that leans back, the way cards sit in a rotary file. The two notches at the bottom of the front card are the ones that clip a card onto a Rolodex wheel; the person and two lines say "contact" at a glance. It sits on an off-white rounded square.
 
 ## What's Inside
 
 - `logo/svg` and `logo/png`: the logo in every form. PNGs are 1024 px for square files and 4x for wide ones.
-  - `rolodex-icon`: the app icon. Ink tile, Paper card, Index Blue back card. Default everywhere.
-  - `rolodex-icon-light`: Paper tile with an Ink card, for dark backgrounds.
+  - `rolodex-icon`: the app icon. Off-white tile, Cobalt card, Index Gold back card. For light and dark backgrounds.
   - `rolodex-wordmark-light` / `-dark`: "rolodex" in Outfit SemiBold, outlined. `-light` is for light backgrounds.
   - `rolodex-lockup-light` / `-dark`: icon plus wordmark, for headers, the README and store pages.
   - `rolodex-monochrome`: one colour on transparent, for print and stamps.
@@ -48,8 +47,9 @@ Web manifest icons:
 - Clear space around the icon is at least a quarter of its width.
 - Smallest sizes: icon 16 px (use `icons/favicon.svg` below 32 px), lockup 120 px wide.
 - The wordmark is lowercase ("rolodex"). In running text the name is "Rolodex". The org is always "Host39", capital H.
-- Use the files as they are. Don't stretch, rotate, add shadows or gradients, recolour outside the palette, or put the Ink tile on an Ink background (use `rolodex-icon-light` or the `-dark` lockup).
-- Index Blue is for Rolodex only. The Ember power dot belongs to the Host39 Badge and is not added to the Rolodex icon.
+- Use the files as they are. Don't stretch, rotate, recolour, or add shadows or gradients. Keep the icon on its off-white tile, and never put it on a photo.
+- Never use gold for text on light backgrounds.
+- Cobalt and Index Gold are for Rolodex only. The Ember power dot belongs to the Host39 Badge and is not added to the Rolodex icon.
 - "Rolodex" is a registered trademark of Newell Brands for rotary card files. Ask whoever handles naming before any store listing or public launch; the mark avoids copying their product's look.
 
 ## Colour
@@ -58,11 +58,15 @@ Tokens are in `colors/tokens.css` and `colors/tokens.json` (CSS `light-dark()` p
 
 | Token | Light | Dark | Use |
 | --- | --- | --- | --- |
-| `--color-accent` | `#3F6A88` | `#8DB6D3` | Primary buttons, selection, links |
-| `--color-accent-hover` | `#33576F` | `#A9CAE1` | Hover and pressed |
-| `--color-accent-text` | `#3F6A88` | `#8DB6D3` | Accent words on the page background |
-| `--color-on-accent` | `#F7F5F0` | `#23303A` | Text and icons on an accent fill |
-| `--rolodex-index` | `#6B97B8` | same | The logo's back card and large artwork only |
+| `--color-accent` | `#3A5BB8` | `#9DB4EE` | Primary buttons, selection, links |
+| `--color-accent-hover` | `#2F4B9A` | `#B7C8F4` | Hover and pressed |
+| `--color-accent-text` | `#3A5BB8` | `#9DB4EE` | Accent words on the page background |
+| `--color-on-accent` | `#FFFDF8` | `#1B2340` | Text and icons on an accent fill |
+| `--rolodex-tile` | `#F6F3EC` | same | The logo's tile |
+| `--rolodex-cobalt` | `#3A5BB8` | same | The logo's front card |
+| `--rolodex-index-gold` | `#EBC05C` | same | The logo's back card and large artwork only |
+| `--rolodex-line-gold` | `#F3D58C` | same | The lines on the card |
+| `--rolodex-person` | `#FFFDF8` | same | The person on the card |
 | `--color-canvas` | `#F7F5F0` | `#171E24` | Page background |
 | `--color-surface` | `#FFFFFF` | `#23303A` | Cards, dialogs |
 | `--color-line` | `#DCE3E8` | `#34424D` | Borders and dividers |
@@ -71,18 +75,15 @@ Tokens are in `colors/tokens.css` and `colors/tokens.json` (CSS `light-dark()` p
 | `--color-ok` | `#47735C` | `#8FC3A2` | Success (Host39 Sage, darkened for text) |
 | `--color-danger` | `#A54E32` | `#F0907A` | Errors, delete (Host39 Ember, darkened for text) |
 
-Index Blue is the hue of Host39 Mist (about 205°) taken deeper, so it reads as part of the calm org palette and is distinct from Ember (copilot), Rose (taskies) and Teal (split-spends).
-
 ### Contrast (WCAG 2.x)
 
 | Pair | Ratio |
 | --- | --- |
-| Accent text `#3F6A88` on Paper / on white | 5.3:1 / 5.8:1 |
-| Paper on accent fill `#3F6A88` / on hover `#33576F` | 5.3:1 / 7.1:1 |
-| Dark accent `#8DB6D3` on `#171E24` / on Ink | 7.8:1 / 6.3:1 |
-| Ink on dark accent fill `#8DB6D3` | 6.3:1 |
-| Index Blue `#6B97B8` on Ink (logo) | 4.3:1 |
-| Index Blue on Paper | 2.9:1: graphics only, never text |
+| Accent text `#3A5BB8` on Paper / on white | 5.7:1 / 6.2:1 |
+| `#FFFDF8` on accent fill `#3A5BB8` / on hover `#2F4B9A` | 6.1:1 / 7.9:1 |
+| Dark accent `#9DB4EE` on `#171E24` / on Ink | 8.1:1 / 6.5:1 |
+| `#1B2340` on dark accent fill `#9DB4EE` / on hover `#B7C8F4` | 7.4:1 / 9.2:1 |
+| Cobalt / Index Gold `#EBC05C` on the off-white tile | 5.6:1 / 1.5:1: gold is for graphics only, never text |
 | Body text Ink on Paper / `#ECE9E2` on `#171E24` | 12.4:1 / 13.9:1 |
 | Muted `#5B6670` on Paper / `#A3ABB3` on `#171E24` | 5.4:1 / 7.2:1 |
 | Ok `#47735C` / Danger `#A54E32` on Paper | 5.0:1 / 5.2:1 |
@@ -110,7 +111,7 @@ Three weights: 400, 500/600, 700 at most. Use tabular figures (`font-variant-num
 | Browser favicon | `icons/favicon.ico`, `icons/favicon.svg` |
 | Apple touch icon | `icons/apple-touch-icon-180.png` |
 | PWA / Android Chrome | `icons/android-chrome-192.png`, `-512.png` |
-| PWA maskable, Android adaptive | `icons/maskable-192.png`, `-512.png`; foreground inside the 66 dp safe zone on Ink |
+| PWA maskable, Android adaptive | `icons/maskable-192.png`, `-512.png`; foreground inside the 66 dp safe zone on off-white |
 | Android themed icon | `icons/monochrome.svg`, `monochrome-432.png` |
 | Desktop and stores | `icons/icon-16.png` to `icon-1024.png` |
 | GitHub org or app avatar | `social/github-avatar-500.png` |
