@@ -61,7 +61,7 @@ Open `http://localhost:4000` and create the first account with the `AUTH_SETUP_T
 | `make build` | Release server + production web bundle |
 | `make clean` | Wipe build output, dependencies and the development database volume |
 
-`make update` has no release cooldown for Cargo; see [dependency updates](docs/dependency-updates.md).
+New versions do not wait before `1.0.0`; see [dependency updates](docs/dependency-updates.md).
 
 ## Package Map
 
