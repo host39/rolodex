@@ -126,3 +126,7 @@ Short, plain and friendly. "Contact saved. Undo." Sentence case, no exclamation 
 ## Rebuilding
 
 From the repository root, `python3 docs/brand/scripts/build.py docs/brand Outfit.ttf` writes the logo SVGs, `favicon.svg` and `maskable.svg` from one geometry; `python3 docs/brand/scripts/complete.py docs/brand Outfit.ttf Inter.ttf` then renders every PNG, the .ico, the social images, `tokens.json` and the palette. `tokens.css` is kept by hand. Needs `fonttools`, `cairosvg` and `Pillow`, and the Outfit and Inter variable fonts from Google Fonts.
+
+## Trademark
+
+The Rolodex logo™ is a trademark of this project. The repository's license does not cover it or the image files in this folder, and nobody may use them for another project. See [TRADEMARKS.md](../../TRADEMARKS.md).

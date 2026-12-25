@@ -86,3 +86,5 @@ The project follows [RustInit](https://github.com/atb00ker/template-rust-init), 
 ## License
 
 [PolyForm Noncommercial License 1.0.0](./LICENSE). Noncommercial use, changes, and redistribution are allowed as long as the license terms and the `Required Notice` line travel with the code. Commercial use needs a separate license from the copyright holder.
+
+The Rolodex logo™ is a trademark of this project and is not covered by the license. See [TRADEMARKS.md](TRADEMARKS.md) before using it anywhere else.
