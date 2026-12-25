@@ -19,13 +19,11 @@ use rolodex_middleware::{
     request_logger, security_headers,
 };
 use rsauth::RsAuth;
-use tokio::sync::Semaphore;
 
 pub use crate::config::{AppConfig, AppState};
 use crate::helpers::encryption::Encryption;
 
-/// Files that may come in at the same time.
-const UPLOADS: usize = 8;
+use crate::helpers::uploads::UploadSlots;
 
 pub struct AppDependencies {
     pub config: AppConfig,
@@ -58,7 +56,7 @@ pub fn create_app(dependencies: AppDependencies) -> Result<Router, BoxError> {
         db,
         encryption: Encryption::new(&auth)?,
         records: Arc::new(RecordService::new(records, limits)),
-        uploads: Arc::new(Semaphore::new(UPLOADS)),
+        uploads: Arc::new(UploadSlots::default()),
     };
 
     let router = routes::router(&auth).method_not_allowed_fallback(method_not_allowed);

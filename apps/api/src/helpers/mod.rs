@@ -5,3 +5,4 @@ pub mod secrets;
 pub mod serve;
 #[cfg(test)]
 pub mod testing;
+pub(crate) mod uploads;

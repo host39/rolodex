@@ -1,12 +1,22 @@
+use std::future::Future;
+use std::pin::Pin;
+use std::task::{Context, Poll, ready};
+use std::time::Duration;
+
+use axum::body::{Body, Bytes};
 use axum::http::StatusCode;
+use hyper::body::{Body as HttpBody, Frame};
 use rolodex_core::RecordRepository;
 use rolodex_database::operations::migrate;
 use rolodex_database::{DbPool, SqlxRecordRepository};
 use rsauth::vault::Keys;
 use serde_json::{Value, json};
+use tokio::sync::oneshot;
+use tokio::task::JoinHandle;
+use tokio::time::timeout;
 use uuid::Uuid;
 
-use crate::helpers::testing::{Device, app_on, app_on_with, config, seal_file};
+use crate::helpers::testing::{Device, TestResponse, app_on, app_on_with, config, seal_file};
 
 fn write(id: Uuid, revision: i64, keys: &Keys, files: &[Uuid]) -> Value {
     let body = json!({ "kid": keys.kid().to_string(), "sealed": "AQID" });
@@ -131,4 +141,96 @@ async fn an_abandoned_upload_goes_after_a_day(db: DbPool) {
     assert_eq!(records.purge_files().await.expect("purged"), 1);
     assert!(exists(&device, kept).await);
     assert!(!exists(&device, abandoned).await);
+}
+
+struct PausedBody {
+    started: Option<oneshot::Sender<()>>,
+    release: Option<oneshot::Receiver<()>>,
+    content: Bytes,
+}
+
+impl HttpBody for PausedBody {
+    type Data = Bytes;
+    type Error = oneshot::error::RecvError;
+
+    fn poll_frame(
+        mut self: Pin<&mut Self>,
+        context: &mut Context<'_>,
+    ) -> Poll<Option<Result<Frame<Bytes>, Self::Error>>> {
+        if let Some(started) = self.started.take() {
+            started.send(()).expect("reader started");
+        }
+        let Some(release) = &mut self.release else {
+            return Poll::Ready(None);
+        };
+        let finished = ready!(Pin::new(release).poll(context));
+        self.release = None;
+        Poll::Ready(Some(
+            finished.map(|()| Frame::data(std::mem::take(&mut self.content))),
+        ))
+    }
+}
+
+async fn hold_upload(
+    device: Device,
+    keys: Keys,
+) -> (oneshot::Sender<()>, JoinHandle<TestResponse>) {
+    let (release, wait) = oneshot::channel();
+    let (started, ready) = oneshot::channel();
+    let id = Uuid::new_v4();
+    let body = Body::new(PausedBody {
+        started: Some(started),
+        release: Some(wait),
+        content: Bytes::from(seal_file(&keys, id, b"photo")),
+    });
+    let request = tokio::spawn(async move { device.upload_body(id, &keys, body).await });
+    timeout(Duration::from_secs(10), ready)
+        .await
+        .expect("reserves capacity before reading")
+        .expect("request reached the body");
+    (release, request)
+}
+
+#[sqlx::test(migrations = false)]
+#[ignore = "requires Postgres; see the local checks in CLAUDE.md"]
+async fn uploads_leave_capacity_for_another_account(db: DbPool) {
+    migrate::prepare(&db, true).await.expect("migrated");
+    let app = app_on(db).await;
+    let first = Device::sign_up(&app, "ada").await;
+    let second = Device::sign_up(&app, "grace").await;
+    let keys = first.encrypt().await;
+    let other_keys = second.encrypt().await;
+
+    let (release, finishing) = hold_upload(first.clone(), keys.clone()).await;
+    let (_hold, cancelled) = hold_upload(first.clone(), keys.clone()).await;
+    let extra = Uuid::new_v4();
+    let refused = timeout(
+        Duration::from_secs(10),
+        first.upload(extra, &keys, seal_file(&keys, extra, b"photo")),
+    )
+    .await
+    .expect("responds without waiting");
+    assert_eq!(refused.status, StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(refused.body["code"], "UPLOAD_BUSY");
+    assert!(!exists(&first, extra).await);
+
+    timeout(Duration::from_secs(10), upload(&second, &other_keys))
+        .await
+        .expect("the other account can upload");
+    cancelled.abort();
+    assert!(matches!(cancelled.await, Err(error) if error.is_cancelled()));
+    timeout(Duration::from_secs(10), upload(&first, &keys))
+        .await
+        .expect("cancellation returns the reservation");
+    release.send(()).expect("finish the active upload");
+    let completed = timeout(Duration::from_secs(10), finishing)
+        .await
+        .expect("the active upload finishes")
+        .expect("request completed");
+    assert_eq!(
+        completed.status,
+        StatusCode::NO_CONTENT,
+        "{}",
+        completed.text
+    );
 }
