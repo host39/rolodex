@@ -64,6 +64,32 @@ docker compose up --detach
 
 The `UPDATE` makes every device read all contacts again, so that it shows what the backup has. What changed after the backup is gone. `scripts/test-deployment.sh` runs these steps with made-up data in CI.
 
+### Recheck access after a restore
+
+Keep the restored server behind a private connection or a maintenance page until access is reviewed.
+A backup can bring back signed-out sessions, revoked personal access tokens, older password
+credentials, and accounts or permissions removed after the backup.
+
+1. With an authorized administrator on the private endpoint, compare the account list and roles
+   with the intended current list. Use the RSAuth administrator endpoint
+   (`PATCH /api/admin/users/{id}`) to disable accounts that should no longer have access and
+   reapply role changes. Disable restored pending or invited accounts that are no longer approved.
+   Keep registration closed during recovery.
+2. Reset any password that was replaced after the backup or may no longer be trusted. Use
+   **Settings > People** for administrator enrollment and have the owner set a fresh password.
+   The administrator can change their own password from their account settings. Keep vault
+   recovery keys available so affected people can still unlock their contacts.
+3. For each retained account, sign in through the private endpoint, revoke all other sessions
+   from the Devices list. Where RSAuth personal access tokens are enabled, use
+   `GET /api/auth/tokens` and `DELETE /api/auth/tokens/{id}` to revoke every restored token.
+   Session revocation alone leaves personal access tokens valid. Sign out to revoke the
+   session used for recovery too.
+4. Sign in again with an intended account and check that its vault opens. From a separate
+   client, verify that an old session and any old service tokens you can safely test are
+   denied. Check that removed accounts cannot sign in and that intended roles and invitations
+   match the recovery checklist before reopening the reverse proxy. Issue fresh service tokens
+   only where needed.
+
 ## Migrations
 
 By default (`AUTO_MIGRATE=true`), startup applies pending migrations under a PostgreSQL advisory lock before listening. Back up the database before upgrading. To apply them as a separate step, run this.
