@@ -11,7 +11,7 @@ description = "What the installed apps give the web app: the network, the secret
 # which the server and the web build do not. One lock file keeps `tauri` in step across the apps.
 [workspace]
 resolver = "3"
-members = [".", "../../apps/apk", "../../apps/dap"]
+members = [".", "../../apps/apk", "../../apps/dca"]
 
 [workspace.package]
 version = "0.0.0"

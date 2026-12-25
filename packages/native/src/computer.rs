@@ -143,7 +143,7 @@ mod tests {
         assert!(!may_remain(&Error::NoEntry));
     }
 
-    /// Needs an open password store on the session bus (`apps/dap/README.md`).
+    /// Needs an open password store on the session bus (`apps/dca/README.md`).
     #[tokio::test]
     #[ignore = "needs a password store"]
     async fn the_store_keeps_one_secret() {

@@ -15,7 +15,7 @@ Contact management you own. On a server you run, and encrypted so that not even 
 - **Remember people.** Numbers, work, where you met, dates, interests, notes, photos, files, your own fields, and how people are related.
 - **From any browser.** Sign in at the address of your server.
 - **On your phone.** The [Android app](apps/apk/README.md) opens with your fingerprint and works without a connection.
-- **On your computer.** The [Linux app](apps/dap/README.md) works without a connection too, and lets an assistant read the few contacts that you choose.
+- **On your computer.** The [Linux app](apps/dca/README.md) works without a connection too, and lets an assistant read the few contacts that you choose.
 - **End-to-end encrypted.** Contacts, photos and files are encrypted on your device. [What the server still sees](docs/sync.md#who-can-read-what) is short, and [every stored field](docs/server-data.md) is listed.
 - **For your household.** Everyone has an account of their own, and nobody sees the contacts of another.
 
@@ -56,7 +56,7 @@ Open `http://localhost:4000` and create the first account with the `AUTH_SETUP_T
 | `make check` | Format, lint, type-check, build the web app, run `make test` and check boundaries |
 | `make native-check` | Format, lint and test the installed apps |
 | `make apk` | Build the [Android app](apps/apk/README.md#build-and-test) |
-| `make deb` | Build the [Linux app](apps/dap/README.md#build-and-test) |
+| `make deb` | Build the [Linux app](apps/dca/README.md#build-and-test) |
 | `make audit` | Dependency advisories, licenses and sources by `deny.toml`, plus `pnpm audit --prod` |
 | `make build` | Release server + production web bundle |
 | `make clean` | Wipe build output, dependencies and the development database volume |
@@ -70,7 +70,7 @@ Open `http://localhost:4000` and create the first account with the `AUTH_SETUP_T
 | `apps/api` | `rolodex-api` | axum HTTP server, composition root, routes, web app delivery, `migrate`, `secrets` and `probe` commands |
 | `apps/web` | `@rolodex/web` | React web app |
 | `apps/apk` | `rolodex-apk` | Android app around the web app |
-| `apps/dap` | `rolodex-dap` | Linux app around the web app, with an MCP server for an assistant |
+| `apps/dca` | `rolodex-dca` | Linux app around the web app, with an MCP server for an assistant |
 | `packages/domain` | `rolodex-domain` | Every rule for contacts, without IO |
 | `packages/client` | `rolodex-client` | What a device does: sign in, unlock, encrypt, sync |
 | `packages/wasm` | `rolodex-wasm` | That client for the browser |

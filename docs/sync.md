@@ -9,10 +9,10 @@ Contacts, saved views, photos and files are encrypted on the device before they 
 | Where | What is there |
 | --- | --- |
 | Memory of an unlocked device | The key and the open contacts |
-| Secret store of the system, only for an installed app | The key and the session. [Android](../apps/apk/README.md#what-stays-on-the-phone) asks for a fingerprint or the screen lock each time, [Linux](../apps/dap/README.md#what-stays-on-the-computer) forgets the key when Rolodex locks |
+| Secret store of the system, only for an installed app | The key and the session. [Android](../apps/apk/README.md#what-stays-on-the-phone) asks for a fingerprint or the screen lock each time, [Linux](../apps/dca/README.md#what-stays-on-the-computer) forgets the key when Rolodex locks |
 | Storage of the device | Encrypted contacts and views, small copies of photos, their ids, revisions and sizes, and the user name. After signing out, only which key the account had |
 | The phone's own contacts | Name, numbers and one photo of the people with Phone Sync on, for [caller names](../apps/apk/README.md#caller-names) |
-| An assistant, and the company behind it | The fields and contacts that the person chose in the [Linux app](../apps/dap/README.md#assistant). Never notes, relationships, photos or files |
+| An assistant, and the company behind it | The fields and contacts that the person chose in the [Linux app](../apps/dca/README.md#assistant). Never notes, relationships, photos or files |
 | Server | Encrypted contacts, views and files, their ids, revisions, sizes and times, which files belong to which contact, and the account: user name, sessions, and the key locked by each way to unlock |
 
 The server cannot see a name, a number, a file name, a tag, a search or who is linked to whom. It cannot tell a view from a contact, but it can count both together and guess from sizes and times. It cannot read or change contacts.

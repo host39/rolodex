@@ -128,8 +128,8 @@ export default {
     {
       name: "linux-only-asks",
       severity: "error",
-      comment: "apps/dap passes an assistant's questions to the page, which has the rules",
-      from: "rolodex-dap",
+      comment: "apps/dca passes an assistant's questions to the page, which has the rules",
+      from: "rolodex-dca",
       to: ["rolodex-client", "rolodex-contracts", "rolodex-domain", "rsauth"],
     },
     {

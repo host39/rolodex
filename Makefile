@@ -26,7 +26,7 @@ help:
 	@echo "  test-web       Browser tests against a real server (needs Postgres, psql and a Playwright browser)"
 	@echo "  native-check   Format, lint and test the installed apps (their own workspace, packages/native)"
 	@echo "  apk            Build the Android app (needs the Android SDK and NDK, apps/apk/README.md)"
-	@echo "  deb            Build the Linux app (needs WebKitGTK, apps/dap/README.md)"
+	@echo "  deb            Build the Linux app (needs WebKitGTK, apps/dca/README.md)"
 	@echo "  audit          Dependency advisories, licenses, and sources (needs cargo-deny and the network)"
 	@echo "  check          Format, lint, type-check, build the web app, run tests without a database, and check boundaries"
 	@echo "  build          Release server + production web bundle"
@@ -100,7 +100,7 @@ apk: wasm
 
 deb: wasm
 	pnpm --filter @rolodex/web build
-	pnpm --filter @rolodex/dap tauri build --bundles deb
+	pnpm --filter @rolodex/dca tauri build --bundles deb
 
 check: wasm
 	cargo fmt --all

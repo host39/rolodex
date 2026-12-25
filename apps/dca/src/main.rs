@@ -1,4 +1,4 @@
-//! Rolodex for Linux (`apps/dap/README.md`). `rolodex` opens the web app in a window. `rolodex mcp`
+//! Rolodex for Linux (`apps/dca/README.md`). `rolodex` opens the web app in a window. `rolodex mcp`
 //! is what an assistant starts, and it asks the open window.
 
 mod assistant;
