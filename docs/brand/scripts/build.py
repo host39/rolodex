@@ -5,7 +5,8 @@ from fontTools.pens.svgPathPen import SVGPathPen
 from fontTools.pens.transformPen import TransformPen
 """Builds the Rolodex logo SVGs from one geometry into the kit layout.  python3 build.py KIT_DIR Outfit.ttf  (needs fonttools)"""
 OUT=sys.argv[1]; FONT=sys.argv[2]
-INK='#23303A'; PAPER='#F7F5F0'; INDEX='#6B97B8'
+INK='#23303A'; PAPER='#F7F5F0'
+TILE='#F6F3EC'; COBALT='#3A5BB8'; GOLD='#EBC05C'; LINE='#F3D58C'; PERSON='#FFFDF8'
 
 def text_path(txt, wght, size, x0=0, base=0, track=0):
     f=TTFont(FONT); f=instantiateVariableFont(f,{'wght':wght})
@@ -22,29 +23,27 @@ def svg(w,h,body,title='Rolodex',vb=None):
     return f'<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="{vb}" role="img" aria-label="{title}"><title>{title}</title>{body}</svg>\n'
 
 # card stack
-def markA(card=PAPER, back=INDEX, cut=INK, detail=True):
+def mark(detail=True):
     b=[]
-    b.append(f'<rect x="150" y="110" width="252" height="190" rx="28" fill="{back}" transform="rotate(-8 276 205)"/>')
-    b.append(f'<rect x="104" y="170" width="304" height="212" rx="34" fill="{card}"/>')
-    b.append(f'<circle cx="220" cy="382" r="19" fill="{cut}"/><circle cx="292" cy="382" r="19" fill="{cut}"/>')
-    b.append(f'<circle cx="188" cy="246" r="31" fill="{cut}"/>')
-    b.append(f'<path d="M136 334C136 302 159 284 188 284C217 284 240 302 240 334Z" fill="{cut}"/>')
+    b.append(f'<rect x="150" y="110" width="252" height="190" rx="28" fill="{GOLD}" transform="rotate(-8 276 205)"/>')
+    b.append(f'<rect x="104" y="170" width="304" height="212" rx="34" fill="{COBALT}"/>')
+    b.append(f'<circle cx="220" cy="382" r="19" fill="{TILE}"/><circle cx="292" cy="382" r="19" fill="{TILE}"/>')
+    b.append(f'<circle cx="188" cy="246" r="31" fill="{PERSON}"/>')
+    b.append(f'<path d="M136 334C136 302 159 284 188 284C217 284 240 302 240 334Z" fill="{PERSON}"/>')
     if detail:
-        b.append(f'<rect x="268" y="232" width="104" height="20" rx="10" fill="{cut}"/>')
-        b.append(f'<rect x="268" y="274" width="68" height="20" rx="10" fill="{cut}"/>')
+        b.append(f'<rect x="268" y="232" width="104" height="20" rx="10" fill="{LINE}"/>')
+        b.append(f'<rect x="268" y="274" width="68" height="20" rx="10" fill="{LINE}"/>')
     return ''.join(b)
-def tile(fill=INK, rx=112, full=False):
-    return f'<rect width="512" height="512" fill="{fill}"/>' if full else f'<rect width="512" height="512" rx="{rx}" fill="{fill}"/>'
+def tile(rx=112, full=False):
+    return f'<rect width="512" height="512" fill="{TILE}"/>' if full else f'<rect width="512" height="512" rx="{rx}" fill="{TILE}"/>'
 
 files={}
-files['logo/svg/rolodex-icon.svg']=svg(512,512,tile()+markA(),'Rolodex')
-# light tile variant: ink card on paper
-files['logo/svg/rolodex-icon-light.svg']=svg(512,512,tile(PAPER)+markA(card=INK,back=INDEX,cut=PAPER),'Rolodex')
+files['logo/svg/rolodex-icon.svg']=svg(512,512,tile()+mark(),'Rolodex')
 # favicon: no text lines, bigger shapes, scaled up a little
-fav=tile(rx=120)+f'<g transform="translate(256 262) scale(1.12) translate(-256 -262)">'+markA(detail=False)+'</g>'
+fav=tile(rx=120)+f'<g transform="translate(256 262) scale(1.12) translate(-256 -262)">'+mark(detail=False)+'</g>'
 files['icons/favicon.svg']=svg(512,512,fav,'Rolodex')
 # maskable: full bleed, content inside the 80% safe circle
-files['icons/maskable.svg']=svg(512,512,tile(full=True)+'<g transform="translate(256 256) scale(0.8) translate(-256 -252)">'+markA()+'</g>','Rolodex')
+files['icons/maskable.svg']=svg(512,512,tile(full=True)+'<g transform="translate(256 256) scale(0.8) translate(-256 -252)">'+mark()+'</g>','Rolodex')
 # monochrome (Android themed icon / print): mark only, one colour, holes knocked out
 CARD_HOLES=('M138 170H374A34 34 0 0 1 408 204V348A34 34 0 0 1 374 382H311A19 19 0 0 0 273 382H239A19 19 0 0 0 201 382H138A34 34 0 0 1 104 348V204A34 34 0 0 1 138 170Z'
   'M219 246A31 31 0 1 1 157 246A31 31 0 1 1 219 246Z'
@@ -63,16 +62,15 @@ W=math.ceil(wd)+4
 files['logo/svg/rolodex-wordmark-light.svg']=svg(W,104,f'<path d="{d}" fill="{INK}"/>','Rolodex')
 files['logo/svg/rolodex-wordmark-dark.svg']=svg(W,104,f'<path d="{d}" fill="{PAPER}"/>','Rolodex')
 ICON=104; gap=28
-def lockup(fg, tilefill=INK):
+def lockup(fg):
     s=ICON/512
-    m=markA() if tilefill==INK else markA(card=INK,back=INDEX,cut=PAPER)
-    g=f'<g transform="scale({s})">{tile(tilefill)}{m}</g>'
+    g=f'<g transform="scale({s})">{tile()}{mark()}</g>'
     wd2,ww=text_path('rolodex',600,WM_SIZE,ICON+gap,base,track=-1)
     body=g+f'<path d="{wd2}" fill="{fg}"/>'
     width=ICON+gap+math.ceil(ww-(ICON+gap))+4
     return svg(width,ICON,body,'Rolodex')
 files['logo/svg/rolodex-lockup-light.svg']=lockup(INK)
-files['logo/svg/rolodex-lockup-dark.svg']=lockup(PAPER,tilefill=PAPER)
+files['logo/svg/rolodex-lockup-dark.svg']=lockup(PAPER)
 for n,c in files.items():
     p=os.path.join(OUT,n); os.makedirs(os.path.dirname(p),exist_ok=True); open(p,'w').write(c)
 print('\n'.join(sorted(files)))

@@ -4,6 +4,7 @@
     <string name="keep_title">Protect Your Contacts on This Phone</string>
     <string name="recall_title">Unlock Rolodex</string>
     <color name="ink">#23303A</color>
+    <color name="icon_tile">#F6F3EC</color>
     <style name="Rolodex" parent="Theme.AppCompat.DayNight.NoActionBar">
         <item name="android:enforceNavigationBarContrast">false</item>
         <item name="android:windowBackground">@color/ink</item>

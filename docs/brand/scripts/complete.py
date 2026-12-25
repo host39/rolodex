@@ -8,14 +8,14 @@ from fontTools.varLib.instancer import instantiateVariableFont
 from fontTools.pens.svgPathPen import SVGPathPen
 from fontTools.pens.transformPen import TransformPen
 K, OUTFIT, INTER = sys.argv[1:4]
-INK='#23303A'; PAPER='#F7F5F0'; INDEX='#6B97B8'; SAGE='#6FA287'; MUTED='#5B6670'
+INK='#23303A'; PAPER='#F7F5F0'; TILE='#F6F3EC'; SAGE='#6FA287'; MUTED='#5B6670'
 def P(*a): p=os.path.join(K,*a); os.makedirs(os.path.dirname(p),exist_ok=True); return p
 read=lambda *a: open(os.path.join(K,*a)).read()
 def png(svgtext, path, w, h=None, bg=None):
     cairosvg.svg2png(bytestring=svgtext.encode(), write_to=path, output_width=w, output_height=h or w, background_color=bg)
 icon=read('logo','svg','rolodex-icon.svg'); fav=read('icons','favicon.svg'); mask=read('icons','maskable.svg')
 # mark body without the tile, for full-bleed and avatar
-mark=re.sub(r'^.*?<rect width="512" height="512" rx="112" fill="#23303A"/>','',icon,flags=re.S).replace('</svg>','').strip()
+mark=re.sub(r'^.*?<rect width="512" height="512" rx="112" fill="#F6F3EC"/>','',icon,flags=re.S).replace('</svg>','').strip()
 mark=re.sub(r'^<title>.*?</title>','',mark)
 mark=re.sub(r'<metadata>.*?</metadata>','',mark,flags=re.S).strip()
 def wrap(body,w=512,h=512,label='Rolodex'):
@@ -23,7 +23,7 @@ def wrap(body,w=512,h=512,label='Rolodex'):
 # 1. app icons
 for s in (16,32,48,64,128,256,512,1024):
     png(fav if s<=32 else icon, P('icons',f'icon-{s}.png'), s)
-full=wrap(f'<rect width="512" height="512" fill="{INK}"/>{mark}')   # full bleed, iOS rounds the corners
+full=wrap(f'<rect width="512" height="512" fill="{TILE}"/>{mark}')   # full bleed, iOS rounds the corners
 open(P('icons','apple-touch-icon.svg'),'w').write(full)
 png(full,P('icons','apple-touch-icon-180.png'),180)
 for s in (192,512):
@@ -48,7 +48,7 @@ def text_path(font,axes,txt,size,x0,base,track=0):
     for ch in txt:
         g=cmap[ord(ch)]; gs[g].draw(TransformPen(pen,(s,0,0,-s,x,base))); x+=gs[g].width*s+track
     return pen.getCommands(), x
-av=wrap(f'<rect width="500" height="500" fill="{INK}"/><g transform="translate(250 250) scale(1.06) translate(-256 -252)">{mark}</g>',500,500)
+av=wrap(f'<rect width="500" height="500" fill="{TILE}"/><g transform="translate(250 250) scale(1.06) translate(-256 -252)">{mark}</g>',500,500)
 open(P('social','github-avatar-500.svg'),'w').write(av); png(av,P('social','github-avatar-500.png'),500)
 dots=''.join(f'<circle cx="{x}" cy="{y}" r="1.4" fill="#E3DED3"/>' for x in range(14,1280,28) for y in range(14,640,28))
 wm,_=text_path(OUTFIT,{'wght':600},'rolodex',150,112,288,-1.5)
@@ -58,15 +58,19 @@ l3,_=text_path(INTER,{'wght':600,'opsz':14},'github.com/host39/rolodex',22,138,4
 ban=wrap(f'<rect width="1280" height="640" fill="{PAPER}"/>{dots}'
   f'<path d="{wm}" fill="{INK}"/><path d="{l1}" fill="#3A4650"/><path d="{l2}" fill="#3A4650"/>'
   f'<circle cx="122" cy="478" r="6" fill="{SAGE}"/><path d="{l3}" fill="{MUTED}"/>'
-  f'<g transform="translate(852 168) scale(0.5625)"><rect width="512" height="512" rx="112" fill="{INK}"/>{mark}</g>',1280,640)
+  f'<g transform="translate(852 168) scale(0.5625)"><rect width="512" height="512" rx="112" fill="{TILE}"/>{mark}</g>',1280,640)
 open(P('social','banner-1280x640.svg'),'w').write(ban); png(ban,P('social','banner-1280x640.png'),1280,640)
 # 4. colours
 tok={"color":{
- "index":{"value":"#6B97B8","usage":"Rolodex Index Blue: logo back card and large artwork only (2.9:1 on Paper, never text)"},
- "accent":{"light":"#3F6A88","dark":"#8DB6D3","usage":"Buttons, selection, links"},
- "accent-hover":{"light":"#33576F","dark":"#A9CAE1","usage":"Hover and pressed"},
- "accent-text":{"light":"#3F6A88","dark":"#8DB6D3","usage":"Accent words on the page background"},
- "on-accent":{"light":"#F7F5F0","dark":"#23303A","usage":"Text and icons on an accent fill"},
+ "tile":{"value":"#F6F3EC","usage":"Off-white: logo tile"},
+ "cobalt":{"value":"#3A5BB8","usage":"Cobalt: front card of the logo"},
+ "index-gold":{"value":"#EBC05C","usage":"Index Gold: back card of the logo and large artwork, never text on light"},
+ "line-gold":{"value":"#F3D58C","usage":"Line gold: lines on the card"},
+ "person":{"value":"#FFFDF8","usage":"Person on the card"},
+ "accent":{"light":"#3A5BB8","dark":"#9DB4EE","usage":"Buttons, selection, links"},
+ "accent-hover":{"light":"#2F4B9A","dark":"#B7C8F4","usage":"Hover and pressed"},
+ "accent-text":{"light":"#3A5BB8","dark":"#9DB4EE","usage":"Accent words on the page background"},
+ "on-accent":{"light":"#FFFDF8","dark":"#1B2340","usage":"Text and icons on an accent fill"},
  "canvas":{"light":"#F7F5F0","dark":"#171E24","usage":"Page background"},
  "surface":{"light":"#FFFFFF","dark":"#23303A","usage":"Cards, dialogs"},
  "line":{"light":"#DCE3E8","dark":"#34424D","usage":"Borders, dividers"},
@@ -77,7 +81,7 @@ tok={"color":{
  "host39":{"ink":"#23303A","paper":"#F7F5F0","ember":"#E07A5F","sage":"#6FA287","mist":"#DCE3E8"}},
  "font":{"heading":"Outfit","body":"Inter"}}
 json.dump(tok,open(P('colors','tokens.json'),'w'),indent=2)
-sw=[('Index Blue','#6B97B8',INK),('Accent','#3F6A88',PAPER),('Accent dark','#8DB6D3',INK),('Ink','#23303A',PAPER),('Paper','#F7F5F0',INK),('Mist','#DCE3E8',INK),('Sage','#6FA287',INK),('Ember','#E07A5F',INK)]
+sw=[('Off-white','#F6F3EC',INK),('Cobalt','#3A5BB8','#FFFDF8'),('Index Gold','#EBC05C',INK),('Line gold','#F3D58C',INK),('Cobalt dark','#9DB4EE','#1B2340'),('Person','#FFFDF8',INK),('Ink','#23303A',PAPER),('Paper','#F7F5F0',INK)]
 body=f'<rect width="1200" height="300" fill="{PAPER}"/>'
 for i,(n,h,fg) in enumerate(sw):
     x=24+i*146
