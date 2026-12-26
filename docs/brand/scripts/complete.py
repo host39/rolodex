@@ -1,6 +1,6 @@
-"""Completes the Rolodex kit after build.py: PNGs at every size, favicon.ico, Android/Apple icons, social images, colour tokens.
+"""Completes the Rolodex kit: PNGs at every size, favicon.ico, Android/Apple icons, social images, colour tokens.
 python3 complete.py KIT_DIR Outfit.ttf Inter.ttf   (needs fonttools, cairosvg, Pillow)"""
-import os, sys, re, json, io
+import os, sys, re, json, shutil, io
 import cairosvg
 from PIL import Image
 from fontTools.ttLib import TTFont
@@ -8,22 +8,33 @@ from fontTools.varLib.instancer import instantiateVariableFont
 from fontTools.pens.svgPathPen import SVGPathPen
 from fontTools.pens.transformPen import TransformPen
 K, OUTFIT, INTER = sys.argv[1:4]
-INK='#23303A'; PAPER='#F7F5F0'; TILE='#F6F3EC'; SAGE='#6FA287'; MUTED='#5B6670'
+INK='#23303A'; PAPER='#F7F5F0'; INDEX='#EBC05C'; WHITE='#FFFFFF'; SAGE='#6FA287'; MUTED='#5B6670'
 def P(*a): p=os.path.join(K,*a); os.makedirs(os.path.dirname(p),exist_ok=True); return p
+def mv(name, *dest):
+    src=os.path.join(K,name)
+    if os.path.exists(src): shutil.move(src,P(*dest))
+# 1. reorganise into the org kit's layout
+for n in ['rolodex-icon-a-cards.svg','rolodex-icon-square.svg','rolodex-wordmark-light.svg','rolodex-wordmark-dark.svg','rolodex-lockup-light.svg','rolodex-lockup-dark.svg','rolodex-lockup-endorsed-light.svg','rolodex-lockup-endorsed-dark.svg','rolodex-monochrome.svg']:
+    new=n.replace('rolodex-icon-a-cards','rolodex-icon')
+    mv(n,'logo','svg',new)
+mv('rolodex-favicon.svg','icons','favicon.svg')
+mv('rolodex-maskable.svg','icons','maskable.svg')
+mv('rolodex-tokens.css','colors','tokens.css')
+for z in ['rolodex-brand-kit.zip']:
+    if os.path.exists(os.path.join(K,z)): os.remove(os.path.join(K,z))
 read=lambda *a: open(os.path.join(K,*a)).read()
 def png(svgtext, path, w, h=None, bg=None):
     cairosvg.svg2png(bytestring=svgtext.encode(), write_to=path, output_width=w, output_height=h or w, background_color=bg)
 icon=read('logo','svg','rolodex-icon.svg'); fav=read('icons','favicon.svg'); mask=read('icons','maskable.svg')
-# mark body without the tile, for full-bleed and avatar
-mark=re.sub(r'^.*?<rect width="512" height="512" rx="112" fill="#F6F3EC"/>','',icon,flags=re.S).replace('</svg>','').strip()
-mark=re.sub(r'^<title>.*?</title>','',mark)
-mark=re.sub(r'<metadata>.*?</metadata>','',mark,flags=re.S).strip()
+# the bare mark: the drawing inside the icon's placing group
+mark=re.search(r'translate\(-257\.25 -239\.5\)">(.*?)</g>',icon,flags=re.S).group(1)
+def placed(scale,cx,cy): return f'<g transform="translate({cx} {cy}) scale({scale}) translate(-257.25 -239.5)">{mark}</g>'
 def wrap(body,w=512,h=512,label='Rolodex'):
     return f'<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="0 0 {w} {h}" role="img" aria-label="{label}"><title>{label}</title>{body}</svg>\n'
-# 1. app icons
+# 2. app icons
 for s in (16,32,48,64,128,256,512,1024):
     png(fav if s<=32 else icon, P('icons',f'icon-{s}.png'), s)
-full=wrap(f'<rect width="512" height="512" fill="{TILE}"/>{mark}')   # full bleed, iOS rounds the corners
+full=wrap(f'<rect width="512" height="512" fill="{WHITE}"/>{placed(1.136,256,256)}')   # iOS needs a background and rounds the corners
 open(P('icons','apple-touch-icon.svg'),'w').write(full)
 png(full,P('icons','apple-touch-icon-180.png'),180)
 for s in (192,512):
@@ -36,19 +47,19 @@ ims=[]
 for s in (16,32,48):
     b=io.BytesIO(); cairosvg.svg2png(bytestring=fav.encode(),write_to=b,output_width=s,output_height=s); ims.append(Image.open(io.BytesIO(b.getvalue())).convert('RGBA'))
 ims[-1].save(P('icons','favicon.ico'),sizes=[(16,16),(32,32),(48,48)],append_images=ims[:-1])
-# 2. logo PNGs (@2x of the SVG size, 1024 for square ones)
+# 3. logo PNGs (@2x of the SVG size, 1024 for square ones)
 for n in os.listdir(P('logo','svg','x')[:-2]):
     t=read('logo','svg',n); w,h=[float(x) for x in re.search(r'width="([\d.]+)" height="([\d.]+)"',t).groups()]
     sc=1024/w if w==h else 4
     png(t,P('logo','png',n.replace('.svg','.png')),round(w*sc),round(h*sc))
-# 3. social
+# 4. social
 def text_path(font,axes,txt,size,x0,base,track=0):
     f=instantiateVariableFont(TTFont(font),axes); gs=f.getGlyphSet(); cmap=f.getBestCmap(); s=size/f['head'].unitsPerEm
     pen=SVGPathPen(gs); x=x0
     for ch in txt:
         g=cmap[ord(ch)]; gs[g].draw(TransformPen(pen,(s,0,0,-s,x,base))); x+=gs[g].width*s+track
     return pen.getCommands(), x
-av=wrap(f'<rect width="500" height="500" fill="{TILE}"/><g transform="translate(250 250) scale(1.06) translate(-256 -252)">{mark}</g>',500,500)
+av=wrap(f'<rect width="500" height="500" fill="{WHITE}"/>{placed(1.077,250,250)}',500,500)
 open(P('social','github-avatar-500.svg'),'w').write(av); png(av,P('social','github-avatar-500.png'),500)
 dots=''.join(f'<circle cx="{x}" cy="{y}" r="1.4" fill="#E3DED3"/>' for x in range(14,1280,28) for y in range(14,640,28))
 wm,_=text_path(OUTFIT,{'wght':600},'rolodex',150,112,288,-1.5)
@@ -58,17 +69,13 @@ l3,_=text_path(INTER,{'wght':600,'opsz':14},'github.com/host39/rolodex',22,138,4
 ban=wrap(f'<rect width="1280" height="640" fill="{PAPER}"/>{dots}'
   f'<path d="{wm}" fill="{INK}"/><path d="{l1}" fill="#3A4650"/><path d="{l2}" fill="#3A4650"/>'
   f'<circle cx="122" cy="478" r="6" fill="{SAGE}"/><path d="{l3}" fill="{MUTED}"/>'
-  f'<g transform="translate(852 168) scale(0.5625)"><rect width="512" height="512" rx="112" fill="{TILE}"/>{mark}</g>',1280,640)
+  +placed(1.044,996,312),1280,640)
 open(P('social','banner-1280x640.svg'),'w').write(ban); png(ban,P('social','banner-1280x640.png'),1280,640)
-# 4. colours
+# 5. colours
 tok={"color":{
- "tile":{"value":"#F6F3EC","usage":"Off-white: logo tile"},
- "cobalt":{"value":"#3A5BB8","usage":"Cobalt: front card of the logo"},
- "index-gold":{"value":"#EBC05C","usage":"Index Gold: back card of the logo and large artwork, never text on light"},
- "line-gold":{"value":"#F3D58C","usage":"Line gold: lines on the card"},
- "person":{"value":"#FFFDF8","usage":"Person on the card"},
+ "index":{"value":"#EBC05C","usage":"Rolodex Index Gold: the logo back card and large artwork only, never text on light"},
  "accent":{"light":"#3A5BB8","dark":"#9DB4EE","usage":"Buttons, selection, links"},
- "accent-hover":{"light":"#2F4B9A","dark":"#B7C8F4","usage":"Hover and pressed"},
+ "accent-hover":{"light":"#2F4A98","dark":"#B8C9F4","usage":"Hover and pressed"},
  "accent-text":{"light":"#3A5BB8","dark":"#9DB4EE","usage":"Accent words on the page background"},
  "on-accent":{"light":"#FFFDF8","dark":"#1B2340","usage":"Text and icons on an accent fill"},
  "canvas":{"light":"#F7F5F0","dark":"#171E24","usage":"Page background"},
@@ -78,14 +85,15 @@ tok={"color":{
  "muted":{"light":"#5B6670","dark":"#A3ABB3","usage":"Secondary text"},
  "ok":{"light":"#47735C","dark":"#8FC3A2","usage":"Success (Host39 Sage, darkened for text)"},
  "danger":{"light":"#A54E32","dark":"#F0907A","usage":"Errors, delete (Host39 Ember, darkened for text)"},
+ "logo":{"tile":"#F6F3EC","card":"#3A5BB8","index":"#EBC05C","person":"#FFFDF8","lines":"#F3D58C"},
  "host39":{"ink":"#23303A","paper":"#F7F5F0","ember":"#E07A5F","sage":"#6FA287","mist":"#DCE3E8"}},
  "font":{"heading":"Outfit","body":"Inter"}}
 json.dump(tok,open(P('colors','tokens.json'),'w'),indent=2)
-sw=[('Off-white','#F6F3EC',INK),('Cobalt','#3A5BB8','#FFFDF8'),('Index Gold','#EBC05C',INK),('Line gold','#F3D58C',INK),('Cobalt dark','#9DB4EE','#1B2340'),('Person','#FFFDF8',INK),('Ink','#23303A',PAPER),('Paper','#F7F5F0',INK)]
-body=f'<rect width="1200" height="300" fill="{PAPER}"/>'
+sw=[('Index Gold','#EBC05C',INK),('Cobalt','#3A5BB8',PAPER),('Cobalt dark','#9DB4EE',INK),('Line gold','#F3D58C',INK),('Ink','#23303A',PAPER),('Paper','#F7F5F0',INK),('Sage','#6FA287',INK)]
+body=f'<rect width="1054" height="300" fill="{PAPER}"/>'
 for i,(n,h,fg) in enumerate(sw):
     x=24+i*146
     lab,_=text_path(INTER,{'wght':600,'opsz':14},n,17,x+14,220); hx,_=text_path(INTER,{'wght':400,'opsz':14},h,15,x+14,248)
     body+=f'<rect x="{x}" y="24" width="134" height="252" rx="16" fill="{h}" stroke="#DCE3E8"/><path d="{lab}" fill="{fg}"/><path d="{hx}" fill="{fg}"/>'
-pal=wrap(body,1200,300,'Rolodex palette'); open(P('colors','palette.svg'),'w').write(pal); png(pal,P('colors','palette.png'),1200,300)
+pal=wrap(body,1054,300,'Rolodex palette'); open(P('colors','palette.svg'),'w').write(pal); png(pal,P('colors','palette.png'),1054,300)
 print('done')

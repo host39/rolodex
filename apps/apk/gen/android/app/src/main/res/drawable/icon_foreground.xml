@@ -20,10 +20,7 @@
         </group>
         <path
             android:fillColor="#3A5BB8"
-            android:pathData="M138,170h236a34,34 0 0 1 34,34v144a34,34 0 0 1 -34,34h-236a34,34 0 0 1 -34,-34v-144a34,34 0 0 1 34,-34z" />
-        <path
-            android:fillColor="#F6F3EC"
-            android:pathData="M201,382a19,19 0 1 0 38,0a19,19 0 1 0 -38,0zM273,382a19,19 0 1 0 38,0a19,19 0 1 0 -38,0z" />
+            android:pathData="M138 170H374A34 34 0 0 1 408 204V348A34 34 0 0 1 374 382H311A19 19 0 0 0 273 382H239A19 19 0 0 0 201 382H138A34 34 0 0 1 104 348V204A34 34 0 0 1 138 170Z" />
         <path
             android:fillColor="#FFFDF8"
             android:pathData="M157,246a31,31 0 1 0 62,0a31,31 0 1 0 -62,0zM136,334C136,302 159,284 188,284C217,284 240,302 240,334z" />
