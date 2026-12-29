@@ -31,7 +31,7 @@
   },
   "devDependencies": {
     "@biomejs/biome": "catalog:",
-    "@playwright/test": "1.66.0",
+    "@playwright/test": "1.66.1",
     "@rsbuild/core": "^2.3.8",
     "@rsbuild/plugin-react": "^2.1.1",
     "@types/node": "catalog:",
